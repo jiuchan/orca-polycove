@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 2,
+  "id": "polycove",
+  "name": "PolyCove",
+  "version": "1.0.0",
+  "description": "原创多语言对话翻译与离线学习工作台：支持中⇄英/西/日互译、本地 Ollama 与智谱/Groq 等免费 API、0.5x~2.0x 离线发音、三种可切换 UI 布局",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/background.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "studio",
+        "title": "PolyCove",
+        "icon": "book",
+        "entry": "src/studio.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "indicator",
+        "text": "语",
+        "icon": "book",
+        "tooltip": "PolyCove：多语言翻译与学习工作台"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "secrets:own"
+    }
+  ]
+}
