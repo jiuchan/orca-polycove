@@ -1,31 +1,48 @@
 # PolyCove for Orca
 
-**PolyCove for Orca** is a multilingual translation and offline language-learning workbench plugin for [Orca](https://github.com/stablyai/orca) — zero npm dependencies, local-first by default, with three switchable UI layouts.
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-面向 [Orca](https://github.com/stablyai/orca) 的原创多语言翻译与离线学习工作台插件（零第三方依赖、默认本机离线、三种可切换 UI 布局）。
+[![CI](https://github.com/jiuchan/orca-polycove/actions/workflows/ci.yml/badge.svg)](https://github.com/jiuchan/orca-polycove/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Orca](https://img.shields.io/badge/Orca-%E2%89%A5%201.4.248-0f766e.svg)](https://github.com/stablyai/orca)
+[![Zero Dependencies](https://img.shields.io/badge/npm%20dependencies-0-success.svg)](#development)
+
+**PolyCove for Orca** is a local-first multilingual translation and offline language-learning workbench plugin for [Orca](https://github.com/stablyai/orca).
+
+Translate between **Chinese ⇄ English / Spanish / Japanese**, practice pronunciation offline at **0.5x–2.0x** speed, collect reusable phrases automatically into Markdown/Anki notes, and switch between **three distinct UI layouts**—with zero third-party npm dependencies.
 
 ---
 
-## Features / 核心特性
+## Features
 
-- **Three Switchable UI Layouts / 三种可切换布局**（顶部一键切换并持久化）
-  - **Workbench（工作台）**: status bar card + tabbed translation, phrasebook, engine, and security views.
-  - **Compact（极简）**: single-screen translator with collapsible drawers for phrasebook, engine, and security.
-  - **Review（复习）**: flashcard-first mode with reveal/hide meaning, card flipping, and instant audio playback.
-- **Multilingual Translation / 多语言互译**: `ZH ⇄ EN`, `ZH ⇄ ES` (Spanish), `ZH ⇄ JA` (Japanese).
-- **Offline Speech & Multipliers / 离线发音与倍速**: Uses OS TTS (`Samantha` / `Mónica` / `Kyoko` on macOS, `System.Speech` on Windows, `spd-say` on Linux) with **`0.5x ~ 2.0x`** speed control (`Shift` + click for quick `0.75x`).
-- **Local-First & Free Cloud Presets / 本地优先与免费接口**:
-  - **Ollama** (default, keyless, fully offline, auto-disables thinking & keeps model warm)
-  - **Zhipu GLM** (free `glm-4.7-flash`, auto-disables thinking with fallback)
-  - **Groq / OpenRouter / Gemini / SiliconFlow / OpenAI-compatible (DeepSeek, etc.) / Anthropic**
-- **Study Notes & Export / 自动学习本与导出**: Automatically deduplicates phrases into `~/.orca/polycove/phrases.json` and `~/.orca/polycove/study-notes.md`, supports language filtering, Markdown export, Anki-friendly CSV export, and optional one-click legacy note import.
-- **Optional Capsule Overlay / 可选胶囊式原位注入**: Uses `MutationObserver` + frosted pill UI (`PC EN/ES/JA`), `[[#n]]` placeholders and `<segN>` tags to keep `@files`, inline code, and formatting intact.
+- **Three Switchable UI Layouts** (persisted across sessions)
+  - **Workbench**: Status overview card with tabbed Translation, Phrasebook, Engine, and Security views.
+  - **Compact**: Single-screen translator with collapsible drawers for Phrasebook, Engine, and Security.
+  - **Review**: Flashcard-first self-testing mode with reveal/hide meaning, card flipping, and instant playback.
+- **Multilingual Translation**: `ZH ⇄ EN`, `ZH ⇄ ES` (Spanish), and `ZH ⇄ JA` (Japanese).
+- **Offline Speech with Speed Multipliers**: Uses native OS speech synthesis (`Samantha` / `Mónica` / `Kyoko` on macOS, `System.Speech` on Windows, `spd-say` on Linux) with **`0.5x`, `0.75x`, `1.0x`, `1.25x`, `1.5x`, and `2.0x`** speed options (`Shift` + click for quick `0.75x`).
+- **Automatic Study Notebook**: Deduplicates translated phrases with hit counts into `~/.orca/polycove/phrases.json` and a readable `~/.orca/polycove/study-notes.md`. Filter by language, search keywords, and export to **Markdown** or **Anki-friendly CSV**.
+- **Optional In-Chat Capsule Overlay**: Uses `MutationObserver` and a frosted capsule UI (`PC EN` / `ES` / `JA` with language-coded accents) to translate before sending (`Option/Alt + Enter` sends the original text) and toggle translations inline. Code blocks, `@files`, and formatting stay intact via `[[#n]]` placeholders and `<segN>` tags.
+- **Hardened Security by Default**: See [Security](#security) and [SECURITY.md](SECURITY.md).
 
-## Installation / 安装
+## Supported Engines
 
-Requires **Orca >= 1.4.248**.
+| Engine | Default Endpoint | Key Required | Notes |
+| :--- | :--- | :---: | :--- |
+| **Ollama** *(default)* | `http://127.0.0.1:11434` | No | Fully offline & private; auto-discovers models (excludes embeddings), disables thinking mode, and keeps models warm. |
+| **Zhipu GLM** | `https://open.bigmodel.cn/api/paas/v4` | Yes | Free `glm-4.7-flash` preset (1 concurrent request default); auto-disables `thinking` with graceful fallback. |
+| **Groq** | `https://api.groq.com/openai/v1` | Yes | Fast inference with a free tier (RPM/daily limits). |
+| **OpenRouter** | `https://openrouter.ai/api/v1` | Yes | Defaults to `openrouter/free` auto-router. |
+| **Google AI Studio** | `https://generativelanguage.googleapis.com/v1beta/openai` | Yes | Free tier inputs may be used for model improvement; avoid sending secrets. |
+| **SiliconFlow** | `https://api.siliconflow.cn/v1` | Yes | OpenAI-compatible preset for open-weight models. |
+| **OpenAI-Compatible** | `https://api.deepseek.com` | Yes | Works with DeepSeek and custom HTTPS relays. |
+| **Anthropic** | `https://api.anthropic.com` | Yes | Native `/v1/messages` support (`anthropic-version: 2023-06-01` default). |
 
-### From GitHub
+## Installation
+
+Requires **Orca ≥ 1.4.248**.
+
+### Install from GitHub
 
 ```sh
 orca plugin install https://github.com/jiuchan/orca-polycove.git
@@ -37,38 +54,60 @@ orca plugin install https://github.com/jiuchan/orca-polycove.git
 git clone https://github.com/jiuchan/orca-polycove.git
 cd orca-polycove
 orca plugin dev load .
-# Review the permissions and fingerprint, then:
+# Review the printed permissions and fingerprint, then approve:
 orca plugin dev load . --approve <fingerprint>
 orca plugin open local.polycove
 ```
 
-## Security & Debug Port Notice / 安全说明
+## Security
 
-See [SECURITY.md](SECURITY.md) for the full security design.
+PolyCove is designed to minimize attack surface and protect credentials. Full details live in [SECURITY.md](SECURITY.md).
 
-- Panel translation, phrasebook, flashcards, and offline speech work **without opening any debug port**.
-- Only the optional in-chat capsule overlay requires relaunching Orca with `127.0.0.1:9333` (`--remote-debugging-port=9333`), which has no built-in CDP auth for local processes. Leave it disabled if you do not need inline buttons.
+- **Secrets stay off disk & `process.env`**: API keys live in Orca's encrypted vault (`secrets:own`) and pass to helper processes once via `stdin`.
+- **Minimal child environment**: Helper processes inherit only an explicit allowlist of standard OS variables.
+- **Strict transport policy**: Cloud endpoints must use `https://` with redirects disabled; plain `http://` is restricted to loopback (`127.0.0.1` / `localhost` / `::1`) for local Ollama.
+- **Scoped CDP bridge**: The optional overlay attaches exclusively to `file://`, `app://`, or `orca://` Orca shell pages (never `http://localhost` or external pages), uses a closure-scoped random token (`timingSafeEqual`), and enforces rate limits.
+- **Private storage & guards**: `~/.orca/polycove/` uses mode `0700` with atomic `0600` files. Supports **Incognito mode** (no disk writes), blocks common secret patterns from cloud requests and study notes, and neutralizes CSV formula prefixes.
 
-## Uninstalling & Cleanup / 卸载与清理
+> **Debug Port Disclosure**: Panel translation, phrasebook, flashcards, and offline speech work **without any debug port**. Only the optional in-chat capsule overlay requires relaunching Orca with `--remote-debugging-port=9333` on `127.0.0.1` (CDP has no built-in auth against local processes). Keep the overlay disabled if you do not need inline chat buttons.
 
-1. If the overlay is enabled, turn it off in **Security** first (or simply disable/unload the plugin—PolyCove stops its bridge daemon automatically outside relaunch windows).
-2. Remove the plugin:
+## Uninstalling & Cleanup
+
+1. Disable or unload the plugin (PolyCove automatically terminates its bridge daemon and active speech process outside relaunch windows):
    - Installed: `orca plugin uninstall jiuchan.polycove`
    - Development folder: `orca plugin dev unload ./orca-polycove`
-3. Optional: remove local data, caches, and notes:
+2. Optional: delete local study notes, caches, and logs:
    - macOS / Linux: `rm -rf ~/.orca/polycove`
    - Windows (PowerShell): `Remove-Item -Recurse -Force "$env:USERPROFILE\.orca\polycove"`
 
-## Publishing to GitHub & Orca Community Catalog / 发布到社区
+## Development
 
-1. Create a **public** GitHub repository (your GitHub username/org must not start with `orca` or use reserved names like `stablyai`, `official`, `anthropic`, `openai`, `github`; the repository name itself can optionally include `orca`).
-2. Push this repository and tag `v1.0.0`.
-3. Add the GitHub topic **`orca-plugin`** to the repository — the automated indexer for `stablyai/orca-community-plugins` discovers, validates, and catalogs repositories tagged with `orca-plugin` (no manual PR needed).
+```sh
+orca plugin types .
+orca plugin validate .
+orca plugin test .
+orca plugin check .
+```
 
-## Acknowledgements / 参考致谢
+Standalone Node.js (22+) syntax and unit checks:
 
-- Inspired by [GakkiNoOne/orca-translate](https://github.com/GakkiNoOne/orca-translate) for the idea of using Orca's local CDP debugging endpoint to add inline chat translation controls. PolyCove is independently rewritten with a modular architecture, hardened security model, multilingual translation/speech support, study notebook, and redesigned switchable UI layouts.
+```sh
+node --check runtime/*.mjs browser/overlay.js
+node --test runtime/suite.test.mjs
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for release instructions.
+
+## Publishing to the Orca Community Catalog
+
+1. Keep this GitHub repository **public**.
+2. Add the repository topic **`orca-plugin`** so the automated `stablyai/orca-community-plugins` indexer can discover and validate releases.
+3. Push new semantic version tags without modifying or force-pushing existing tags.
+
+## Acknowledgements
+
+- Inspired by [GakkiNoOne/orca-translate](https://github.com/GakkiNoOne/orca-translate) for the idea of using Orca's local CDP debugging endpoint to add inline chat translation controls. PolyCove is an independent rewrite with a modular architecture, hardened security model, multilingual translation and speech support, study notebook, and redesigned switchable UI layouts.
 
 ## License
 
-[MIT](LICENSE)
+Licensed under the [MIT License](LICENSE).
