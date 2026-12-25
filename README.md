@@ -65,6 +65,10 @@ See [SECURITY.md](SECURITY.md) for the full security design.
 2. Push this repository and tag `v1.0.0`.
 3. Add the GitHub topic **`orca-plugin`** to the repository — the automated indexer for `stablyai/orca-community-plugins` discovers, validates, and catalogs repositories tagged with `orca-plugin` (no manual PR needed).
 
+## Acknowledgements / 参考致谢
+
+- Inspired by [GakkiNoOne/orca-translate](https://github.com/GakkiNoOne/orca-translate) for the idea of using Orca's local CDP debugging endpoint to add inline chat translation controls. PolyCove is independently rewritten with a modular architecture, hardened security model, multilingual translation/speech support, study notebook, and redesigned switchable UI layouts.
+
 ## License
 
 [MIT](LICENSE)
