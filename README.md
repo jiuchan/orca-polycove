@@ -1,6 +1,6 @@
-# PolyCove
+# PolyCove for Orca
 
-**PolyCove** is a multilingual translation and offline language-learning workbench plugin for [Orca](https://github.com/stablyai/orca) — zero npm dependencies, local-first by default, with three switchable UI layouts.
+**PolyCove for Orca** is a multilingual translation and offline language-learning workbench plugin for [Orca](https://github.com/stablyai/orca) — zero npm dependencies, local-first by default, with three switchable UI layouts.
 
 面向 [Orca](https://github.com/stablyai/orca) 的原创多语言翻译与离线学习工作台插件（零第三方依赖、默认本机离线、三种可切换 UI 布局）。
 
@@ -25,17 +25,17 @@
 
 Requires **Orca >= 1.4.248**.
 
-### From GitHub (after publishing)
+### From GitHub
 
 ```sh
-orca plugin install https://github.com/<your-username>/polycove.git
+orca plugin install https://github.com/jiuchan/orca-polycove.git
 ```
 
 ### Local Development
 
 ```sh
-git clone https://github.com/<your-username>/polycove.git
-cd polycove
+git clone https://github.com/jiuchan/orca-polycove.git
+cd orca-polycove
 orca plugin dev load .
 # Review the permissions and fingerprint, then:
 orca plugin dev load . --approve <fingerprint>
@@ -53,8 +53,8 @@ See [SECURITY.md](SECURITY.md) for the full security design.
 
 1. If the overlay is enabled, turn it off in **Security** first (or simply disable/unload the plugin—PolyCove stops its bridge daemon automatically outside relaunch windows).
 2. Remove the plugin:
-   - Installed: `orca plugin uninstall <publisher>.polycove`
-   - Development folder: `orca plugin dev unload ./polycove`
+   - Installed: `orca plugin uninstall jiuchan.polycove`
+   - Development folder: `orca plugin dev unload ./orca-polycove`
 3. Optional: remove local data, caches, and notes:
    - macOS / Linux: `rm -rf ~/.orca/polycove`
    - Windows (PowerShell): `Remove-Item -Recurse -Force "$env:USERPROFILE\.orca\polycove"`
