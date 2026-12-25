@@ -169,3 +169,103 @@ test('overlay compiles cleanly, avoids dangerous DOM APIs, and has zero legacy i
   assert.ok(!/orcaTranslate|otr-|otrl-|tr:translate|⟦|linguaflow|LinguaFlow/.test(overlaySrc))
   assert.ok(!/orcaTranslate|__orcaTrLocal|ORCA_TRANSLATE_KEY|linguaflow|LinguaFlow/.test(bridgeSrc))
 })
+
+test('manual vocabulary saves support disabled auto-save, guard secrets and never inflate duplicate hits', async () => {
+  phrasebook.wipePhrases()
+  guard.writePrivateFile(translator.PREFS_FILE, JSON.stringify({ autoSaveNotes: false, incognito: false }))
+  const item = { action: 'pc:add-phrase', dir: 'es2zh', phrase: 'Buenos días', meaning: '早上好', origin: 'compose' }
+  assert.deepEqual(await translator.dispatchBridgeRpc(item, ''), { ok: true, merged: false })
+  assert.deepEqual(await translator.dispatchBridgeRpc({ ...item, dir: 'zh2es' }, ''), { ok: true, merged: true })
+  const data = phrasebook.queryPhrases()
+  assert.equal(data.total, 1)
+  assert.equal(data.items[0].hits, 1)
+  assert.equal(data.items[0].lang, 'es')
+  assert.equal(data.items[0].origin, 'compose')
+  assert.match(readFileSync(phrasebook.NOTES_MD_FILE, 'utf8'), /Buenos días/)
+  for (const bad of [
+    { phrase: '' }, { dir: 'bad' }, { meaning: 'ghp_1234567890abcdefghijklmnop' },
+    { phrase: 'x'.repeat(4001) }, { phrase: 'sk-1234567890abcdefghijklmnop' }
+  ]) {
+    assert.equal((await translator.dispatchBridgeRpc({ ...item, ...bad }, '')).ok, false)
+  }
+  guard.writePrivateFile(translator.PREFS_FILE, JSON.stringify({ incognito: true }))
+  assert.equal((await translator.dispatchBridgeRpc({ ...item, phrase: 'Hola' }, '')).ok, false)
+  assert.equal(phrasebook.countPhrases(), 1)
+  phrasebook.wipePhrases()
+})
+
+test('the CLI can save a vocabulary pair but never auto-saves a back-translation', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const file = fileURLToPath(new URL('./translator.mjs', import.meta.url))
+  const run = (cmd, input) => JSON.parse(execFileSync(process.execPath, [file, cmd], {
+    input: JSON.stringify(input), env: { ...process.env, POLYCOVE_DATA_DIR: TEMP_STORE }
+  }))
+  const prefs = { engine: 'ollama', autoSaveNotes: true, incognito: false }
+  guard.writePrivateFile(translator.PREFS_FILE, JSON.stringify(prefs))
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ message: { content: '{"results":["小词典"]}' } }))
+    await translator.runTranslation(prefs, '', 'en2zh', ['Mini dictionary'])
+  } finally { globalThis.fetch = original }
+  const pair = { text: 'Mini dictionary', dir: 'en2zh' }
+  const preview = run('--translate', { ...pair, preview: true })
+  assert.equal(preview.text, '小词典')
+  assert.equal(phrasebook.countPhrases(), 0)
+  assert.equal(run('--translate', pair).ok, true)
+  assert.equal(phrasebook.countPhrases(), 1)
+  const entry = { phrase: 'Mini dictionary', meaning: '小词典', dir: 'en2zh' }
+  assert.equal(run('--phrase-add', entry).merged, true)
+  assert.equal(phrasebook.queryPhrases().items[0].hits, 1)
+  guard.writePrivateFile(translator.PREFS_FILE, JSON.stringify({ ...prefs, incognito: true }))
+  assert.equal(run('--phrase-add', { ...entry, phrase: 'Pocket dictionary' }).ok, false)
+  assert.equal(phrasebook.countPhrases(), 1)
+  assert.equal(voice.inferSpeechLang('早上好', 'zh'), 'zh')
+  phrasebook.wipePhrases()
+})
+
+test('Drive CSV exports only study columns and blocks even previously saved credentials', () => {
+  phrasebook.wipePhrases()
+  const item = { lang: 'ja', phrase: 'こんにちは', meaning: '你好', origin: 'studio', engineModel: 'not-in-backup' }
+  phrasebook.recordPhrase(item)
+  const csv = phrasebook.exportPhrases('csv', { drive: true })
+  assert.equal(csv.count, 1)
+  assert.match(csv.content, /"JA","こんにちは","你好"/)
+  assert.doesNotMatch(csv.content, /not-in-backup/)
+  for (const key of ['phrase', 'meaning']) {
+    const row = { ...item, id: 'legacy', [key]: 'sk-1234567890abcdefghijklmnop' }
+    guard.writePrivateFile(phrasebook.PHRASES_FILE, JSON.stringify([row]))
+    const result = phrasebook.exportPhrases('csv', { drive: true })
+    assert.equal(result.ok, false)
+    assert.equal(result.content, undefined)
+    assert.match(result.error, /疑似凭证/)
+  }
+  phrasebook.wipePhrases()
+})
+
+test('pc:set-lang validates language code and preserves existing preferences', async () => {
+  const prev = existsSync(translator.PREFS_FILE) ? readFileSync(translator.PREFS_FILE, 'utf8') : null
+  try {
+    guard.writePrivateFile(translator.PREFS_FILE, JSON.stringify({ engine: 'ollama', targetLang: 'en', overlayEnabled: true, layoutMode: 'compact' }))
+    const bad = await translator.dispatchBridgeRpc({ action: 'pc:set-lang', lang: 'fr' }, '')
+    assert.equal(bad.ok, false)
+    const ok = await translator.dispatchBridgeRpc({ action: 'pc:set-lang', lang: 'ja' }, '')
+    assert.equal(ok.ok, true)
+    assert.equal(ok.targetLang, 'ja')
+    const saved = JSON.parse(readFileSync(translator.PREFS_FILE, 'utf8'))
+    assert.equal(saved.targetLang, 'ja')
+    assert.equal(saved.overlayEnabled, true)
+    assert.equal(saved.layoutMode, 'compact')
+  } finally {
+    if (prev !== null) guard.writePrivateFile(translator.PREFS_FILE, prev)
+  }
+})
+
+test('IndexTTS endpoint guard blocks non-loopback HTTP and resolves reference audio safely', async () => {
+  const indextts = await import('./indextts.mjs')
+  assert.equal(indextts.validateIndexTtsEndpoint('http://127.0.0.1:7862/'), 'http://127.0.0.1:7862')
+  assert.throws(() => indextts.validateIndexTtsEndpoint('http://example.com:7862'), /回环/)
+  assert.throws(() => indextts.validateIndexTtsEndpoint('http://127.0.0.1:7862?foo=1'), /查询参数/)
+  const res = await indextts.probeIndexTts('http://example.com:7862')
+  assert.equal(res.ok, false)
+})

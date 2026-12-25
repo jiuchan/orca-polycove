@@ -78,3 +78,42 @@ test('clamps rate, timeout, and reads secret from encrypted slot', async () => {
   assert.equal(snap.prefs.targetLang, 'ja')
   await worker.deactivate()
 })
+
+test('worker declines empty and incognito Drive backups before exporting anything', async () => {
+  for (const incognito of [false, true]) {
+    const host = mockHost({ storage: { prefs: { incognito } } })
+    const worker = await mountWorker(bg, { host })
+    const result = await worker.request('pc.driveBackup', { remote: 'Sample', count: incognito ? 1 : 0 })
+    assert.equal(result.ok, false)
+    assert.match(result.error ?? '', incognito ? /无痕/ : /数量/)
+    await worker.deactivate()
+  }
+})
+
+test('worker saves custom backup path and declines empty, relative, and incognito folder backups', async () => {
+  const host = mockHost({ storage: { prefs: { incognito: false } } })
+  const worker = await mountWorker(bg, { host })
+
+  const badSave = await worker.request('pc.backupSaveDir', { dir: 'relative/path' })
+  assert.equal(badSave.ok, false)
+
+  const okSave = await worker.request('pc.backupSaveDir', { dir: '~/OneDrive/PolyCove' })
+  assert.equal(okSave.ok, true)
+  assert.ok(okSave.dir.endsWith('/OneDrive/PolyCove'))
+
+  const emptyCount = await worker.request('pc.backupRun', { dir: okSave.dir, count: 0 })
+  assert.equal(emptyCount.ok, false)
+  assert.match(emptyCount.error ?? '', /数量/)
+
+  const relRun = await worker.request('pc.backupRun', { dir: 'relative/path', count: 1 })
+  assert.equal(relRun.ok, false)
+  assert.match(relRun.error ?? '', /完整路径/)
+  await worker.deactivate()
+
+  const incognitoHost = mockHost({ storage: { prefs: { incognito: true } } })
+  const incognitoWorker = await mountWorker(bg, { host: incognitoHost })
+  const blocked = await incognitoWorker.request('pc.backupRun', { dir: '/tmp/polycove-test', count: 1 })
+  assert.equal(blocked.ok, false)
+  assert.match(blocked.error ?? '', /无痕/)
+  await incognitoWorker.deactivate()
+})

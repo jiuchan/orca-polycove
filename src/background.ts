@@ -2,6 +2,7 @@
 // 协调加密存储、安全子进程、桥接守护生命周期、状态栏指示器、离线朗读与学习本管理。
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile, spawn } from 'node:child_process'
+import { join } from 'node:path'
 import { closeSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import {
   ENGINE_CATALOG,
@@ -19,10 +20,14 @@ import {
   type VoiceCatalog
 } from './contracts'
 import { DEBUG_PORT, LEGACY_NOTES_FILE, NOTES_LABEL, PATHS, resolveHostAppBinary, resolveNodeRuntimeBinary, STORE_DIR, STORE_LABEL } from './core/runtime-paths'
-import { FALLBACK_VOICE_CATALOG, haltLocalSpeech, startLocalSpeech } from './core/speech-engine'
+import { backupToDrive, driveRemotes } from './core/drive-backup'
+import { backupToFolder, detectOneDrivePaths, normalizeBackupDir } from './core/local-backup'
+import { copyText } from './core/clipboard'
+import { clearLocalTtsCache, FALLBACK_VOICE_CATALOG, haltLocalSpeech, probeLocalIndexTts, startLocalSpeech } from './core/speech-engine'
 import { createRelaunchEnv, createWorkerChildEnv, openRotatingLog, validateEndpoint, writeFile0600 } from './core/vault-io'
 
 const SECRET_SLOT = 'engineApiKey'
+const BACKUP_DIR_KEY = 'backupDir'
 const VALID_DIRECTIONS: readonly TranslationDirection[] = ['zh2en', 'en2zh', 'zh2es', 'es2zh', 'zh2ja', 'ja2zh']
 const VOICE_PATTERN = /^[\p{L}\p{N} _-]{1,48}$/u
 
@@ -42,7 +47,11 @@ const DEFAULT_PREFS: FlowPreferences = {
   voiceEs: 'Mónica',
   voiceJa: 'Kyoko',
   speechRate: 180,
-  layoutMode: 'workbench'
+  layoutMode: 'workbench',
+  ttsEngine: 'system',
+  indexTtsEndpoint: 'http://127.0.0.1:7862',
+  indexTtsModel: 'models/mlx-IndexTTS-2.5-8bit',
+  indexTtsRefDir: ''
 }
 
 let lastError: string | null = null
@@ -92,7 +101,11 @@ function sanitizePrefs(input: unknown): FlowPreferences {
     voiceEs: voice(raw.voiceEs, DEFAULT_PREFS.voiceEs),
     voiceJa: voice(raw.voiceJa, DEFAULT_PREFS.voiceJa),
     speechRate: Number.isFinite(rate) ? Math.min(380, Math.max(80, Math.round(rate))) : DEFAULT_PREFS.speechRate,
-    layoutMode
+    layoutMode,
+    ttsEngine: raw.ttsEngine === 'indextts' ? 'indextts' : 'system',
+    indexTtsEndpoint: str(raw.indexTtsEndpoint, DEFAULT_PREFS.indexTtsEndpoint ?? 'http://127.0.0.1:7862'),
+    indexTtsModel: str(raw.indexTtsModel, DEFAULT_PREFS.indexTtsModel ?? 'models/mlx-IndexTTS-2.5-8bit'),
+    indexTtsRefDir: typeof raw.indexTtsRefDir === 'string' ? raw.indexTtsRefDir.trim() : ''
   }
 }
 
@@ -101,7 +114,21 @@ async function readOverlayFlag(orca: OrcaWorkerApi): Promise<boolean> {
 }
 
 async function readPrefs(orca: OrcaWorkerApi): Promise<FlowPreferences> {
-  return sanitizePrefs((await orca.storage.get('prefs')) ?? DEFAULT_PREFS)
+  const stored = sanitizePrefs((await orca.storage.get('prefs')) ?? DEFAULT_PREFS)
+  // 仅当聊天框 pc:set-lang 写入了更新的 langSyncAt 时间戳时，才回同步 targetLang
+  try {
+    if (existsSync(PATHS.prefs)) {
+      const disk = JSON.parse(readFileSync(PATHS.prefs, 'utf8'))
+      const diskTs = Number(disk?.langSyncAt) || 0
+      const storedTs = Number(await orca.storage.get('langSyncAt')) || 0
+      if (diskTs > storedTs && (disk.targetLang === 'en' || disk.targetLang === 'es' || disk.targetLang === 'ja')) {
+        stored.targetLang = disk.targetLang
+        await orca.storage.set('prefs', stored)
+        await orca.storage.set('langSyncAt', diskTs)
+      }
+    }
+  } catch {}
+  return stored
 }
 
 async function readApiKey(orca: OrcaWorkerApi): Promise<string> {
@@ -199,13 +226,15 @@ function runTranslatorCli<T>(flag: string, payload: Record<string, unknown>, tim
       try { child.kill('SIGTERM') } catch {}
       resolve({ ok: false, error: `操作超时（>${Math.round(timeoutMs / 1000)}s）` } as T)
     }, timeoutMs)
+    child.stdin.on('error', () => {}) // Helper may exit before reading a large payload.
+    child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk) => { stdout += chunk })
     child.stderr.on('data', (chunk) => { stderr += chunk })
     child.on('error', (err) => {
       clearTimeout(timer)
       resolve({ ok: false, error: err.message } as T)
     })
-    child.on('exit', () => {
+    child.on('close', () => {
       clearTimeout(timer)
       try {
         resolve(JSON.parse(stdout) as T)
@@ -409,7 +438,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return runTranslatorCli<ProbeOutcome>('--probe', { key })
   })
-  orca.panels.handle('pc.translate', async ({ text, dir }) => {
+  orca.panels.handle('pc.copy', ({ text }) => copyText(text))
+  orca.panels.handle('pc.addPhrase', (input) => enqueue(async () => {
+    if ((await readPrefs(orca)).incognito) return { ok: false, error: '无痕模式下无法收录到学习本' }
+    await syncPrefsDisk(orca)
+    const result = await runTranslatorCli<{ ok: boolean; merged?: boolean; error?: string }>(
+      '--phrase-add', { phrase: input.phrase, meaning: input.meaning, dir: input.dir }, 8000
+    )
+    if (result.ok) orca.panels.post('pc.updated', await captureSnapshot(orca))
+    return result
+  }))
+  orca.panels.handle('pc.translate', async ({ text, dir, preview }) => {
     const cleanText = String(text ?? '').trim()
     if (!cleanText) return { ok: false, error: '请输入待翻译内容' }
     await syncPrefsDisk(orca)
@@ -419,7 +458,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       return { ok: false, error: '当前引擎需要 API Key，请先配置或切回本地 Ollama' }
     }
     const safeDir: TranslationDirection = VALID_DIRECTIONS.includes(dir) ? dir : 'zh2en'
-    return runTranslatorCli<TranslationOutcome>('--translate', { key, text: cleanText, dir: safeDir })
+    return runTranslatorCli<TranslationOutcome>('--translate', { key, text: cleanText, dir: safeDir, preview: preview === true })
   })
   orca.panels.handle('pc.ollamaModels', async (input) => {
     const prefs = await readPrefs(orca)
@@ -428,11 +467,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('pc.clearCache', async () => {
     const result = purgeDiskCache()
+    const ttsRemoved = await clearLocalTtsCache()
     if ((await activeBridgePid()) !== null && (await readOverlayFlag(orca))) {
       await restartBridge(orca)
     }
     orca.panels.post('pc.updated', await captureSnapshot(orca))
-    return result
+    return { ...result, cacheRemoved: result.cacheRemoved + ttsRemoved }
   })
   orca.panels.handle('pc.phrasesQuery', (input) =>
     runTranslatorCli<PhraseQueryResult>('--phrases-query', { keyword: input?.keyword ?? '', lang: input?.lang ?? 'all', limit: input?.limit ?? 40 }, 8000)
@@ -450,6 +490,63 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('pc.phrasesExport', (input) =>
     runTranslatorCli<PhraseExportResult>('--phrases-export', { format: input?.format === 'csv' ? 'csv' : 'md' }, 8000)
   )
+  orca.panels.handle('pc.driveList', async () => {
+    try {
+      return { ok: true, remotes: await driveRemotes() }
+    } catch (err) {
+      return { ok: false, remotes: [], error: (err as Error).message }
+    }
+  })
+  orca.panels.handle('pc.driveBackup', async ({ remote, count }) => {
+    if ((await readPrefs(orca)).incognito) return { ok: false, error: '无痕模式下无法上传' }
+    if (!remote || !Number.isInteger(count) || count < 1) return { ok: false, error: '请选择连接并确认学习记录数量' }
+    const data = await runTranslatorCli<PhraseExportResult>('--phrases-export', { format: 'csv', drive: true }, 8000)
+    if (!data.ok || !data.content) return { ok: false, error: data.error || '导出失败' }
+    if (data.count !== count) return { ok: false, error: '学习本内容已变化，请刷新后再确认上传' }
+    try {
+      return { ok: true, path: await backupToDrive(remote, data.content) }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  })
+  orca.panels.handle('pc.backupInfo', async () => {
+    try {
+      const saved = await orca.storage.get(BACKUP_DIR_KEY)
+      return { ok: true, dir: typeof saved === 'string' ? saved : '', detected: detectOneDrivePaths() }
+    } catch (err) {
+      return { ok: false, dir: '', detected: [], error: (err as Error).message }
+    }
+  })
+  orca.panels.handle('pc.backupSaveDir', async ({ dir }) => {
+    try {
+      const normalized = normalizeBackupDir(typeof dir === 'string' ? dir : '')
+      await orca.storage.set(BACKUP_DIR_KEY, normalized)
+      return { ok: true, dir: normalized }
+    } catch (err) {
+      return { ok: false, dir: '', error: (err as Error).message }
+    }
+  })
+  orca.panels.handle('pc.backupRun', async ({ dir, count }) => {
+    if ((await readPrefs(orca)).incognito) return { ok: false, error: '无痕模式下无法备份' }
+    if (!Number.isInteger(count) || count < 1) return { ok: false, error: '请确认学习记录数量' }
+    let normalized = ''
+    try {
+      normalized = normalizeBackupDir(typeof dir === 'string' ? dir : '')
+      if (!normalized) return { ok: false, error: '请先填写备份文件夹路径' }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+    const data = await runTranslatorCli<PhraseExportResult>('--phrases-export', { format: 'csv', drive: true }, 8000)
+    if (!data.ok || !data.content) return { ok: false, error: data.error || '导出失败' }
+    if (data.count !== count) return { ok: false, error: '学习本内容已变化，请刷新后再确认备份' }
+    try {
+      const target = backupToFolder(normalized, data.content)
+      await orca.storage.set(BACKUP_DIR_KEY, normalized)
+      return { ok: true, path: target }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  })
   orca.panels.handle('pc.importLegacy', async () => {
     const res = await runTranslatorCli<{ ok: boolean; imported: number; total?: number; error?: string }>('--import-legacy', {}, 8000)
     orca.panels.post('pc.updated', await captureSnapshot(orca))
@@ -460,6 +557,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const { catalog } = await fetchVoices(orca)
     return startLocalSpeech(input?.text ?? '', prefs, catalog, input)
   })
+  orca.panels.handle('pc.ttsProbe', (input) => probeLocalIndexTts(input?.endpoint))
   orca.panels.handle('pc.haltSpeech', () => haltLocalSpeech())
   orca.panels.handle('pc.voices', () => fetchVoices(orca))
   orca.panels.handle('pc.restartBridge', commit(async () => {

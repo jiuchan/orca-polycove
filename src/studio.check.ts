@@ -1,53 +1,39 @@
 import { defineCheck } from 'orca/testing'
+import type { PhraseQueryResult } from './contracts'
+
+const empty = {
+  ok: true,
+  total: 0,
+  matched: 0,
+  counts: { all: 0, en: 0, es: 0, ja: 0 },
+  items: [],
+  notesPath: '~/.orca/polycove/study-notes.md'
+}
+
+const reviewItems: PhraseQueryResult = {
+  ...empty,
+  total: 1,
+  matched: 1,
+  counts: { all: 1, en: 0, es: 1, ja: 0 },
+  items: [{
+    id: 'example', lang: 'es', phrase: '¿Nos vemos mañana?', meaning: '明天见吗？',
+    dir: 'zh2es', origin: 'studio', engineModel: 'ollama', updatedAt: 1767204000000, hits: 2
+  }]
+}
+
+const emptyRequests = { 'pc.phrasesQuery': () => empty }
+const reviewStorage = { overlayEnabled: false, prefs: { layoutMode: 'review', targetLang: 'es' } }
 
 export default defineCheck({
-  workbench: {
-    storage: { overlayEnabled: false }
-  },
+  workbench: { storage: { overlayEnabled: false }, requests: emptyRequests },
   compact: {
-    storage: {
-      overlayEnabled: false,
-      prefs: {
-        engine: 'ollama',
-        endpoint: 'http://127.0.0.1:11434',
-        model: 'qwen3.5:9b-q4_K_M',
-        timeoutSec: 45,
-        incognito: false,
-        guardSecrets: true,
-        ollamaKeepAlive: '10m',
-        cacheLimit: 500,
-        anthropicVersion: '2023-06-01',
-        targetLang: 'ja',
-        autoSaveNotes: true,
-        voiceEn: 'Samantha',
-        voiceEs: 'Mónica',
-        voiceJa: 'Kyoko',
-        speechRate: 180,
-        layoutMode: 'compact'
-      }
-    }
+    storage: { overlayEnabled: false, prefs: { layoutMode: 'compact', targetLang: 'ja', speechRate: 225 } },
+    requests: emptyRequests
   },
   review: {
-    storage: {
-      overlayEnabled: false,
-      prefs: {
-        engine: 'ollama',
-        endpoint: 'http://127.0.0.1:11434',
-        model: 'qwen3.5:9b-q4_K_M',
-        timeoutSec: 45,
-        incognito: false,
-        guardSecrets: true,
-        ollamaKeepAlive: '10m',
-        cacheLimit: 500,
-        anthropicVersion: '2023-06-01',
-        targetLang: 'es',
-        autoSaveNotes: true,
-        voiceEn: 'Samantha',
-        voiceEs: 'Mónica',
-        voiceJa: 'Kyoko',
-        speechRate: 180,
-        layoutMode: 'review'
-      }
-    }
-  }
+    storage: reviewStorage,
+    requests: { 'pc.phrasesQuery': () => reviewItems },
+    theme: 'dark'
+  },
+  reviewEmpty: { storage: reviewStorage, requests: emptyRequests }
 })

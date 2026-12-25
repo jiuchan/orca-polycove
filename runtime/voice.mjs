@@ -1,12 +1,14 @@
-// PolyCove 离线多语言发音引擎（英语 / 西班牙语 / 日语，支持 0.5x ~ 2.0x 倍速）：
+// PolyCove 离线多语言发音引擎（中文 / 英语 / 西班牙语 / 日语，支持 0.5x ~ 2.0x 倍速）：
 // 零依赖、零联网、使用 '--' 参数边界防注入，维护单实例进程支持随时停止与打断。
 import { execFile, spawn } from 'node:child_process'
+import { playIndexTtsSpeech } from './indextts.mjs'
 
 export const BASE_WPM = 180
-const MAX_SPEECH_CHARS = 1000
+const MAX_SPEECH_CHARS = 12000
 const VOICE_NAME_REGEX = /^[\p{L}\p{N} _-]{1,48}$/u
 
 export const DEFAULT_VOICE_BY_LANG = {
+  zh: 'Tingting',
   en: 'Samantha',
   es: 'Mónica',
   ja: 'Kyoko'
@@ -60,6 +62,7 @@ export function safeVoiceId(raw, lang = 'en') {
 }
 
 export function inferSpeechLang(text, hint = 'en') {
+  if (hint === 'zh') return 'zh'
   const sample = String(text || '')
   if (/[\u3040-\u30ff]/.test(sample)) return 'ja'
   if (/[¿¡ñÑáéíóúÁÉÍÓÚüÜ]/.test(sample)) return 'es'
@@ -123,13 +126,34 @@ export function haltSpeech() {
   return { ok: true, halted: true }
 }
 
-export async function speakPhrase({ text, lang, voice, rate, speed, slow = false } = {}) {
+export async function speakPhrase({ text, lang, voice, rate, speed, slow = false, tts = null } = {}) {
   const cleaned = prepareSpeechText(text)
   if (!cleaned) return { ok: false, error: '没有可朗读的文本' }
   haltSpeech()
   const resolvedLang = inferSpeechLang(cleaned, lang)
   const wpm = resolveWpm({ rate, speed, slow })
   const preferred = safeVoiceId(voice, resolvedLang)
+
+  // 可选本机 IndexTTS 2.5 后端（失败自动平滑回退到系统原生语音，并透传原因）
+  let usedFallback = false
+  let fallbackReason = ''
+  if (tts && tts.engine === 'indextts') {
+    try {
+      return await playIndexTtsSpeech({
+        text: cleaned,
+        lang: resolvedLang,
+        wpm,
+        tts,
+        onChild: (next, prev) => {
+          if (next) currentChild = next
+          else if (currentChild === prev) currentChild = null
+        }
+      })
+    } catch (err) {
+      usedFallback = true
+      fallbackReason = String(err?.message || err).slice(0, 160)
+    }
+  }
 
   let bin = ''
   let argv = []
@@ -138,7 +162,7 @@ export async function speakPhrase({ text, lang, voice, rate, speed, slow = false
 
   if (process.platform === 'darwin') {
     const catalog = await discoverVoices()
-    const list = catalog[resolvedLang] || catalog.en
+    const list = resolvedLang === 'zh' ? [] : (catalog[resolvedLang] || catalog.en)
     const hit = list.find((v) => v.id.toLowerCase() === preferred.toLowerCase())
     chosen = hit ? hit.id : (list[0]?.id || DEFAULT_VOICE_BY_LANG[resolvedLang])
     bin = '/usr/bin/say'
@@ -150,13 +174,13 @@ export async function speakPhrase({ text, lang, voice, rate, speed, slow = false
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      `Add-Type -AssemblyName System.Speech; $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v.Rate = ${psSpeed}; $v.Speak($env:PC_SPEAK_TEXT)`
+      `Add-Type -AssemblyName System.Speech; $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice = $v.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $env:PC_SPEAK_LANG } | Select-Object -First 1; if ($voice) { $v.SelectVoice($voice.VoiceInfo.Name) }; $v.Rate = ${psSpeed}; $v.Speak($env:PC_SPEAK_TEXT)`
     ]
-    env = { SYSTEMROOT: process.env.SYSTEMROOT || 'C:\\Windows', PATH: process.env.PATH || '', PC_SPEAK_TEXT: cleaned }
+    env = { SYSTEMROOT: process.env.SYSTEMROOT || 'C:\\Windows', PATH: process.env.PATH || '', PC_SPEAK_LANG: resolvedLang, PC_SPEAK_TEXT: cleaned }
     chosen = 'System.Speech'
   } else {
     bin = 'spd-say'
-    argv = ['-r', String(Math.max(-50, Math.min(50, Math.round((wpm - BASE_WPM) / 2)))), '--', cleaned]
+    argv = ['-l', resolvedLang, '-r', String(Math.max(-50, Math.min(50, Math.round((wpm - BASE_WPM) / 2)))), '--', cleaned]
     chosen = 'spd-say'
   }
 
@@ -174,9 +198,19 @@ export async function speakPhrase({ text, lang, voice, rate, speed, slow = false
       if (currentChild === child) currentChild = null
       finish({ ok: false, error: `系统朗读不可用：${err.message}` })
     })
-    child.on('exit', () => {
+    child.on('exit', (code) => {
+      if (code) finish({ ok: false, error: '朗读失败，请检查系统是否已安装对应语音' })
       if (currentChild === child) currentChild = null
     })
-    setTimeout(() => finish({ ok: true, voice: chosen, lang: resolvedLang, wpm, chars: cleaned.length }), 120)
+    setTimeout(() => finish({
+      ok: true,
+      engine: 'system',
+      fallback: usedFallback,
+      ...(fallbackReason ? { fallbackReason } : {}),
+      voice: chosen,
+      lang: resolvedLang,
+      wpm,
+      chars: cleaned.length
+    }), 120)
   })
 }

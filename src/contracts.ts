@@ -2,6 +2,7 @@
 export {}
 
 export type TargetLanguage = 'en' | 'es' | 'ja'
+export type SpeechLanguage = TargetLanguage | 'zh'
 export type TranslationDirection = 'zh2en' | 'en2zh' | 'zh2es' | 'es2zh' | 'zh2ja' | 'ja2zh'
 export type UiLayoutMode = 'workbench' | 'compact' | 'review'
 export type EngineId = 'ollama' | 'zhipu' | 'groq' | 'openrouter' | 'gemini' | 'siliconflow' | 'openai' | 'anthropic'
@@ -18,39 +19,39 @@ export type EngineCatalogItem = {
 export const ENGINE_CATALOG: readonly EngineCatalogItem[] = [
   {
     id: 'ollama',
-    title: 'Ollama 本机离线（推荐 · 免 Key）',
+    title: 'Ollama',
     defaultEndpoint: 'http://127.0.0.1:11434',
     defaultModel: 'qwen3.5:9b-q4_K_M',
     needsKey: false,
-    note: '完全本机运行，零费用、无限次、数据不出本机，自动关闭思考链提速。'
+    note: '默认在本机运行，无需 API Key。'
   },
   {
     id: 'zhipu',
-    title: '智谱 GLM（免费 glm-4.7-flash）',
+    title: '智谱 GLM',
     defaultEndpoint: 'https://open.bigmodel.cn/api/paas/v4',
     defaultModel: 'glm-4.7-flash',
     needsKey: true,
-    note: '官方 API 输入/输出免费，默认限 1 并发；已自动关闭 thinking 加速。'
+    note: '默认使用 glm-4.7-flash，自动关闭深度思考。'
   },
   {
     id: 'groq',
-    title: 'Groq（永久免费层 · 极快）',
+    title: 'Groq',
     defaultEndpoint: 'https://api.groq.com/openai/v1',
     defaultModel: 'openai/gpt-oss-120b',
     needsKey: true,
-    note: '免信用卡，推理极快，存在分钟与每日额度上限。'
+    note: '免费额度按分钟和每日用量限制。'
   },
   {
     id: 'openrouter',
-    title: 'OpenRouter（free 自动路由）',
+    title: 'OpenRouter',
     defaultEndpoint: 'https://openrouter.ai/api/v1',
     defaultModel: 'openrouter/free',
     needsKey: true,
-    note: '免信用卡；纯免费账号通常约 50 次/天，模型池动态轮换。'
+    note: '默认自动选择可用的免费模型。'
   },
   {
     id: 'gemini',
-    title: 'Google AI Studio / Gemini',
+    title: 'Google Gemini',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-2.5-flash',
     needsKey: true,
@@ -66,15 +67,15 @@ export const ENGINE_CATALOG: readonly EngineCatalogItem[] = [
   },
   {
     id: 'openai',
-    title: '自定义 OpenAI 兼容（含 DeepSeek）',
+    title: 'OpenAI 兼容',
     defaultEndpoint: 'https://api.deepseek.com',
     defaultModel: 'deepseek-chat',
     needsKey: true,
-    note: '云端必须使用 https://。DeepSeek 按量计费但成本极低。'
+    note: '默认连接 DeepSeek，可填写兼容 OpenAI 的 HTTPS 地址。'
   },
   {
     id: 'anthropic',
-    title: 'Anthropic（/v1/messages）',
+    title: 'Anthropic',
     defaultEndpoint: 'https://api.anthropic.com',
     defaultModel: 'claude-opus-5-5',
     needsKey: true,
@@ -89,12 +90,12 @@ export const LANGUAGE_OPTIONS: readonly { code: TargetLanguage; label: string; s
 ]
 
 export const DIRECTION_CATALOG: readonly { value: TranslationDirection; label: string; lang: TargetLanguage }[] = [
-  { value: 'zh2en', label: '中 → 英', lang: 'en' },
-  { value: 'en2zh', label: '英 → 中', lang: 'en' },
-  { value: 'zh2es', label: '中 → 西', lang: 'es' },
-  { value: 'es2zh', label: '西 → 中', lang: 'es' },
-  { value: 'zh2ja', label: '中 → 日', lang: 'ja' },
-  { value: 'ja2zh', label: '日 → 中', lang: 'ja' }
+  { value: 'zh2en', label: '中文 → 英语', lang: 'en' },
+  { value: 'en2zh', label: '英语 → 中文', lang: 'en' },
+  { value: 'zh2es', label: '中文 → 西语', lang: 'es' },
+  { value: 'es2zh', label: '西语 → 中文', lang: 'es' },
+  { value: 'zh2ja', label: '中文 → 日语', lang: 'ja' },
+  { value: 'ja2zh', label: '日语 → 中文', lang: 'ja' }
 ]
 
 export const PLAYBACK_SPEEDS: readonly { factor: number; wpm: string; label: string }[] = [
@@ -111,6 +112,8 @@ export const LAYOUT_MODES: readonly { value: UiLayoutMode; label: string; short:
   { value: 'compact', label: '极简工具风', short: '极简' },
   { value: 'review', label: '沉浸复习风', short: '复习' }
 ]
+
+export type TtsEngineId = 'system' | 'indextts'
 
 export type FlowPreferences = {
   engine: EngineId
@@ -129,6 +132,10 @@ export type FlowPreferences = {
   voiceJa: string
   speechRate: number
   layoutMode: UiLayoutMode
+  ttsEngine?: TtsEngineId
+  indexTtsEndpoint?: string
+  indexTtsModel?: string
+  indexTtsRefDir?: string
 }
 
 export type PhraseItem = {
@@ -232,8 +239,12 @@ export type PhraseExportResult = {
 export type SpeechOutcome = {
   ok: boolean
   error?: string
+  engine?: TtsEngineId
+  cached?: boolean
+  fallback?: boolean
+  fallbackReason?: string
   voice?: string
-  lang?: TargetLanguage
+  lang?: SpeechLanguage
   wpm?: number
   chars?: number
 }
@@ -245,15 +256,37 @@ declare module 'orca' {
     'pc.savePrefs': { input: { prefs: FlowPreferences; apiKey?: string }; output: FlowSnapshot }
     'pc.removeKey': { output: FlowSnapshot }
     'pc.probe': { output: ProbeOutcome }
-    'pc.translate': { input: { text: string; dir: TranslationDirection }; output: TranslationOutcome }
+    'pc.translate': { input: { text: string; dir: TranslationDirection; preview?: boolean }; output: TranslationOutcome }
+    'pc.copy': { input: { text: string }; output: { ok: boolean; error?: string } }
+    'pc.addPhrase': {
+      input: { phrase: string; meaning: string; dir: TranslationDirection }
+      output: { ok: boolean; error?: string; merged?: boolean }
+    }
     'pc.ollamaModels': { input: { endpoint?: string }; output: { ok: boolean; error?: string; models: OllamaModelEntry[] } }
     'pc.clearCache': { output: { ok: boolean; cacheRemoved: number; originsCleared: boolean } }
     'pc.phrasesQuery': { input: { keyword?: string; lang?: 'all' | TargetLanguage; limit?: number }; output: PhraseQueryResult }
     'pc.phrasesRemove': { input: { id: string }; output: { ok: boolean; error?: string; total?: number } }
     'pc.phrasesWipe': { output: { ok: boolean; removed?: number; error?: string } }
     'pc.phrasesExport': { input: { format: 'md' | 'csv' }; output: PhraseExportResult }
+    'pc.driveList': { output: { ok: boolean; remotes: string[]; error?: string } }
+    'pc.driveBackup': {
+      input: { remote: string; count: number }
+      output: { ok: boolean; path?: string; error?: string }
+    }
+    'pc.backupInfo': {
+      output: { ok: boolean; dir: string; detected: { label: string; path: string }[]; error?: string }
+    }
+    'pc.backupSaveDir': {
+      input: { dir: string }
+      output: { ok: boolean; dir: string; error?: string }
+    }
+    'pc.backupRun': {
+      input: { dir: string; count: number }
+      output: { ok: boolean; path?: string; error?: string }
+    }
     'pc.importLegacy': { output: { ok: boolean; imported: number; total?: number; error?: string } }
-    'pc.speak': { input: { text: string; lang?: TargetLanguage; voice?: string; rate?: number; speed?: number; slow?: boolean }; output: SpeechOutcome }
+    'pc.speak': { input: { text: string; lang?: SpeechLanguage; voice?: string; rate?: number; speed?: number; slow?: boolean }; output: SpeechOutcome }
+    'pc.ttsProbe': { input: { endpoint?: string }; output: { ok: boolean; model?: string; languages?: string[]; error?: string } }
     'pc.haltSpeech': { output: { ok: boolean } }
     'pc.voices': { output: { ok: boolean; catalog: VoiceCatalog } }
     'pc.restartBridge': { output: FlowSnapshot }

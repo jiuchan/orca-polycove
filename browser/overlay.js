@@ -44,6 +44,7 @@
   let engineId = 'ollama'
   let targetLang = 'en'
   let ready = false
+  let incognito = true
   let sending = false
   let replaying = false
   let toast = null
@@ -90,8 +91,32 @@
     })
   }
 
+  const switchTargetLang = (nextLang) => {
+    const clean = nextLang === 'es' || nextLang === 'ja' ? nextLang : 'en'
+    if (clean === targetLang) return Promise.resolve(true)
+    const prev = targetLang
+    targetLang = clean
+    toast = null
+    pillSet.forEach(refreshPill)
+    return rpc({ action: 'pc:set-lang', lang: clean }, 8000).then((res) => {
+      if (!res?.ok) {
+        targetLang = prev
+        showToast('切换语种失败', 'error', 5000, res?.error)
+        return false
+      }
+      targetLang = res.targetLang === 'es' || res.targetLang === 'ja' ? res.targetLang : clean
+      pillSet.forEach(refreshPill)
+      return true
+    }).catch(() => {
+      targetLang = prev
+      showToast('切换语种失败', 'error', 5000)
+      return false
+    })
+  }
+
   const syncBridgeState = () => rpc({ action: 'pc:state' }, 8000).then((res) => {
     if (!res?.ok) return
+    incognito = res.incognito !== false
     engineId = typeof res.engine === 'string' ? res.engine : 'ollama'
     targetLang = res.targetLang === 'es' || res.targetLang === 'ja' ? res.targetLang : 'en'
     ready = res.ready === true || res.needsKey === false || res.hasKey === true
@@ -105,23 +130,37 @@
   styleEl.id = STYLE_ID
   styleEl.textContent = `
 [${HIDE_ATTR}] { display: none !important; }
-.pc-pill {
+.pc-pill-group {
   -webkit-app-region: no-drag;
-  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
-  margin: 0 3px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; height: 24px; margin: 0 3px;
+  border-radius: 999px; overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--border, #d0d7de) 75%, transparent);
   background: color-mix(in srgb, var(--background, #fff) 80%, transparent);
   backdrop-filter: blur(8px);
-  font: 550 11px/1 system-ui, -apple-system, sans-serif;
-  color: var(--muted-foreground, #64748b); opacity: .72;
+  color: var(--muted-foreground, #64748b); opacity: .78;
   transition: opacity .15s, border-color .15s, color .15s, background .15s;
 }
-.pc-pill:hover { opacity: 1; background: color-mix(in srgb, var(--accent, #e2e8f0) 65%, transparent); }
-.pc-pill[data-active="1"][data-lang="en"] { opacity: 1; color: #0f766e; border-color: #14b8a666; background: #14b8a614; }
-.pc-pill[data-active="1"][data-lang="es"] { opacity: 1; color: #b45309; border-color: #f59e0b66; background: #f59e0b14; }
-.pc-pill[data-active="1"][data-lang="ja"] { opacity: 1; color: #4338ca; border-color: #6366f166; background: #6366f114; }
-.pc-pill[data-phase="working"] { opacity: 1; animation: pc-pulse 1s ease-in-out infinite; }
-.pc-pill[data-phase="failed"] { opacity: 1; color: #dc2626; border-color: #ef444466; background: #ef444412; }
+.pc-pill-group:hover { opacity: 1; background: color-mix(in srgb, var(--accent, #e2e8f0) 65%, transparent); }
+.pc-pill-group[data-active="1"][data-lang="en"] { opacity: 1; color: #0f766e; border-color: #14b8a666; background: #14b8a614; }
+.pc-pill-group[data-active="1"][data-lang="es"] { opacity: 1; color: #b45309; border-color: #f59e0b66; background: #f59e0b14; }
+.pc-pill-group[data-active="1"][data-lang="ja"] { opacity: 1; color: #4338ca; border-color: #6366f166; background: #6366f114; }
+.pc-pill-group[data-phase="working"] { opacity: 1; animation: pc-pulse 1s ease-in-out infinite; }
+.pc-pill-group[data-phase="failed"] { opacity: 1; color: #dc2626; border-color: #ef444466; background: #ef444412; }
+.pc-pill {
+  -webkit-app-region: no-drag;
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 10px;
+  border: 0; background: transparent; cursor: pointer; white-space: nowrap;
+  font: 550 11px/1 system-ui, -apple-system, sans-serif; color: inherit;
+}
+.pc-pill-lang {
+  -webkit-app-region: no-drag;
+  height: 22px; padding: 0 7px 0 4px; border: 0;
+  border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: transparent; color: inherit; cursor: pointer; outline: none;
+  font: 600 10px/1 system-ui, -apple-system, sans-serif;
+}
+.pc-pill-lang:disabled { cursor: default; opacity: .5; }
+.pc-pill-lang option { color: #0f172a; background: #fff; }
 .pc-capsule {
   position: absolute; z-index: 30; display: inline-flex; align-items: center;
   height: 18px; padding: 0 2px; gap: 1px; border-radius: 999px;
@@ -133,7 +172,7 @@
 }
 [data-native-chat-message-author]:hover > .pc-capsule, .pc-capsule:hover { opacity: 1; }
 .pc-capsule button {
-  all: unset; cursor: pointer; padding: 0 7px; height: 14px; border-radius: 999px;
+  all: unset; cursor: pointer; padding: 0 5px; height: 14px; border-radius: 999px;
   color: var(--muted-foreground, #64748b); display: inline-flex; align-items: center;
 }
 .pc-capsule button:hover:not([disabled]) { background: color-mix(in srgb, var(--accent, #e2e8f0) 60%, transparent); }
@@ -145,6 +184,28 @@
 .pc-capsule[data-phase="working"] { animation: pc-pulse 1s ease-in-out infinite; }
 .pc-capsule[data-phase="failed"] { border-color: #ef4444; }
 .pc-plain { white-space: pre-wrap; }
+.pc-selection {
+  position: fixed; z-index: 2147483646; max-width: calc(100vw - 16px); box-sizing: border-box;
+  padding: 4px; border: 1px solid var(--border, #cbd5e1); border-radius: 10px;
+  background: var(--background, #fff); color: var(--foreground, #172033);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, .14); -webkit-app-region: no-drag;
+  font: 12px/1.5 system-ui, sans-serif;
+}
+.pc-selection > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.pc-selection :is(button, select) {
+  font: inherit; border: 0; color: inherit; background: transparent; cursor: pointer;
+  border-radius: 6px; padding: 4px 6px;
+}
+.pc-selection :is(button, select):hover { background: var(--accent, #edf2f7); }
+.pc-selection button:disabled { opacity: .45; cursor: default; }
+.pc-selection textarea {
+  display: block; box-sizing: border-box; width: 100%; margin: 5px 0; color: inherit;
+  background: transparent; border: 1px solid var(--border, #cbd5e1); border-radius: 6px;
+  font: inherit; padding: 6px; resize: vertical; max-height: 35vh;
+}
+.pc-selection textarea[hidden] { display: none; }
+.pc-selection [role=status]:not(:empty) { display: block; padding: 4px 6px; max-width: 260px; overflow-wrap: anywhere; }
+.pc-selection [data-error="1"] { color: var(--destructive, #c2410c); }
 @keyframes pc-pulse { 50% { opacity: .35; } }
 [data-native-chat-message-author] > div:has(> time) { opacity: 1 !important; pointer-events: auto !important; }`
   ;(document.head || document.documentElement).appendChild(styleEl)
@@ -159,23 +220,33 @@
     return null
   }
 
-  function refreshPill(pill) {
+  function refreshPill(group) {
     const activeToast = toast && toast.expiresAt > Date.now() ? toast : null
     const phase = sending ? 'working' : activeToast?.level === 'error' ? 'failed' : ''
     const isLocal = engineId === 'ollama'
     const tag = BADGE_LABEL[targetLang] || 'EN'
-    const label = sending ? '转换中…' : activeToast ? activeToast.text : ready ? `PC ${tag}${isLocal ? '·本机' : ''}` : `PC ${tag}（缺Key）`
-    const chatId = pill.dataset.chatId || ''
+    const pair = `ZH→${tag}`
+    const label = sending ? '转换中…' : activeToast ? activeToast.text : ready ? `${pair}${isLocal ? '·本地' : ''}` : `${pair}（缺Key）`
+    const chatId = group.dataset.chatId || ''
     const on = Boolean(chatId && activeChats[chatId] === true)
-    pill.dataset.active = on ? '1' : '0'
-    pill.dataset.lang = targetLang
-    pill.dataset.phase = phase
-    if (pill.textContent !== label) pill.textContent = label
-    pill.title = activeToast?.detail || (!ready
-      ? '请在 PolyCove 面板填写 API Key，或切换为免 Key 本地 Ollama'
-      : on
-        ? `PolyCove（${engineId}）：发送前自动译为${LANG_NAME[targetLang]}，按 ${MOD_KEY}+回车发送原文`
-        : `PolyCove（${engineId}）：点击开启本对话自动翻译（目标：${LANG_NAME[targetLang]}）`)
+    group.dataset.active = on ? '1' : '0'
+    group.dataset.lang = targetLang
+    group.dataset.phase = phase
+    const pill = group.querySelector('.pc-pill')
+    if (pill) {
+      if (pill.textContent !== label) pill.textContent = label
+      pill.title = activeToast?.detail || (!ready
+        ? '请在 PolyCove 面板填写 API Key，或切换为免 Key 本地 Ollama'
+        : on
+          ? `发送前自动译为${LANG_NAME[targetLang]}（${engineId}），按 ${MOD_KEY}+回车发送原文`
+          : `点击开启本对话自动翻译（${pair} · ${engineId}）`)
+    }
+    const langSelect = group.querySelector('.pc-pill-lang')
+    if (langSelect) {
+      if (langSelect.value !== targetLang) langSelect.value = targetLang
+      langSelect.disabled = sending
+      langSelect.title = `切换目标语种（当前：${LANG_NAME[targetLang]}）`
+    }
   }
 
   function showToast(text, level = 'info', duration = 8000, detail) {
@@ -191,29 +262,50 @@
       if (!shell) continue
       const attachBtn = shell.querySelector('button[aria-label="附加文件"],button[aria-label="Attach files"],button[aria-label="Attach file"]')
       if (!attachBtn?.parentElement) continue
-      let pill = shell.querySelector('.pc-pill')
-      if (!pill) {
-        pill = document.createElement('button')
+      for (const stale of shell.querySelectorAll('.pc-pill')) {
+        if (!stale.closest('.pc-pill-group')) stale.remove()
+      }
+      let group = shell.querySelector('.pc-pill-group')
+      if (!group) {
+        group = document.createElement('span')
+        group.className = 'pc-pill-group'
+        group.addEventListener('pointerdown', (e) => e.stopPropagation())
+        const pill = document.createElement('button')
         pill.type = 'button'
         pill.className = 'pc-pill'
-        pill.addEventListener('pointerdown', (e) => e.stopPropagation())
         pill.addEventListener('click', (e) => {
           e.preventDefault()
           e.stopPropagation()
           if (sending) return
-          const chatId = pill.dataset.chatId
+          const chatId = group.dataset.chatId
           if (!validKey(chatId)) return
           flipChatFlag(chatId, !(activeChats[chatId] === true)).then(() => pillSet.forEach(refreshPill))
           toast = null
           pillSet.forEach(refreshPill)
         })
-        pillSet.add(pill)
+        const langSelect = document.createElement('select')
+        langSelect.className = 'pc-pill-lang'
+        langSelect.setAttribute('aria-label', '切换翻译目标语种')
+        for (const [code, short] of [['en', 'EN'], ['es', 'ES'], ['ja', 'JA']]) {
+          const opt = document.createElement('option')
+          opt.value = code
+          opt.textContent = short
+          langSelect.appendChild(opt)
+        }
+        langSelect.addEventListener('click', (e) => e.stopPropagation())
+        langSelect.addEventListener('change', (e) => {
+          e.stopPropagation()
+          if (sending) return
+          void switchTargetLang(langSelect.value)
+        })
+        group.append(pill, langSelect)
+        pillSet.add(group)
       }
-      pill.dataset.chatId = findChatId(editor) || ''
+      group.dataset.chatId = findChatId(editor) || ''
       const permBtn = shell.querySelector('button[aria-label^="权限"],button[aria-label^="Permission"]')
       const anchor = permBtn?.parentElement && permBtn.parentElement !== shell ? permBtn.parentElement : attachBtn
-      if (pill.previousElementSibling !== anchor) anchor.after(pill)
-      refreshPill(pill)
+      if (group.previousElementSibling !== anchor) anchor.after(group)
+      refreshPill(group)
     }
     for (const p of pillSet) if (!p.isConnected) pillSet.delete(p)
   }
@@ -465,34 +557,52 @@
     return [...bubble.children].find((c) => !c.classList.contains('pc-mirror') && c.querySelector('p,pre,ul,ol,h1,h2,h3,blockquote')) || bubble
   }
 
+  function getTranslationEntry(record, lang) {
+    if (!record || !lang || lang === record.origin) return null
+    return record.translations?.[lang] || null
+  }
+
   function syncMirrorVisibility(blocks, record) {
     const valid = blocks.filter(Boolean)
     if (!valid.length) return
-    const showAlt = Boolean(record && record.selected !== record.origin && (record.plain !== null || record.segments !== null))
+    const entry = getTranslationEntry(record, record?.selected)
+    const showAlt = Boolean(entry && (entry.plain !== null || entry.segments !== null))
     const hasMirror = (el) => el.nextElementSibling?.classList.contains('pc-mirror')
-    if (showAlt && !valid.every(hasMirror)) {
+    const needsRebuild = showAlt && (!valid.every(hasMirror) || record.renderedLang !== record.selected)
+    if (needsRebuild) {
       valid.forEach((el) => { if (hasMirror(el)) el.nextElementSibling.remove() })
-      if (record.plain !== null) {
+      if (entry.plain !== null) {
         const last = valid[valid.length - 1]
         const box = document.createElement('div')
         box.className = `${last.className} pc-mirror`
         const inner = document.createElement('div')
         inner.className = 'pc-plain'
-        inner.textContent = record.plain
+        inner.textContent = entry.plain
         box.append(inner)
         valid.slice(0, -1).forEach((el) => el.after(Object.assign(document.createElement('div'), { className: 'pc-mirror' })))
         last.after(box)
+        record.renderedLang = record.selected
       } else {
         let offset = 0
+        let builtOk = true
         for (const el of valid) {
-          const built = cloneWithTranslations(el, record.segments, offset)
-          if (!built) { record.segments = null; record.selected = record.origin; break }
+          const built = cloneWithTranslations(el, entry.segments, offset)
+          if (!built) {
+            delete record.translations[record.selected]
+            record.selected = record.origin
+            record.renderedLang = null
+            builtOk = false
+            break
+          }
           offset = built.nextOffset
           el.after(built.cloned)
         }
+        if (builtOk) record.renderedLang = record.selected
       }
     }
-    const active = Boolean(record && record.selected !== record.origin && (record.plain !== null || record.segments !== null))
+    const activeEntry = getTranslationEntry(record, record?.selected)
+    const active = Boolean(activeEntry && (activeEntry.plain !== null || activeEntry.segments !== null))
+    if (!active && record) record.renderedLang = null
     valid.forEach((el) => {
       active ? el.setAttribute(HIDE_ATTR, '') : el.removeAttribute(HIDE_ATTR)
       const mirror = hasMirror(el) ? el.nextElementSibling : null
@@ -517,49 +627,87 @@
   function speakFromMsg(msgEl, isUser, record, slow) {
     const blocks = isUser ? [getUserTextBlock(msgEl)].filter(Boolean) : getAgentBlocks(msgEl)
     if (!blocks.length) return
+    const activeLang = record.selected || record.origin || 'en'
     let text = ''
-    let lang = record.origin === 'zh' ? targetLang : record.origin
-    if (record.origin !== 'zh') {
+    if (activeLang === record.origin) {
       text = blocks.map((b) => b.innerText || b.textContent || '').join('\n').trim()
-    } else if (Array.isArray(record.segments) && record.segments.length) {
-      text = record.segments.join('\n').trim()
-      lang = targetLang
     } else {
-      text = blocks.map((b) => b.innerText || b.textContent || '').join('\n').trim()
-      lang = 'en'
+      const entry = getTranslationEntry(record, activeLang)
+      if (entry?.plain) text = entry.plain.trim()
+      else if (Array.isArray(entry?.segments) && entry.segments.length) text = entry.segments.join('\n').trim()
     }
-    if (text) rpc({ action: 'pc:speak', text, lang, slow: Boolean(slow) }, 10000).catch(() => {})
+    if (!text) text = blocks.map((b) => b.innerText || b.textContent || '').join('\n').trim()
+    if (text) rpc({ action: 'pc:speak', text, lang: activeLang, slow: Boolean(slow) }, 65000).catch(() => {})
+  }
+
+  async function translateSegmentsViaBridge(segs, fromLang, toLang) {
+    if (fromLang === toLang) return segs
+    if (fromLang === 'zh') {
+      const res = await rpc({ action: 'pc:translate', dir: dirToLang(toLang), segments: segs }, 120000)
+      if (!res?.ok || !Array.isArray(res.results)) throw new Error(res?.error || '翻译失败')
+      return res.results
+    }
+    const toZh = await rpc({ action: 'pc:translate', dir: dirFromLang(fromLang), segments: segs }, 120000)
+    if (!toZh?.ok || !Array.isArray(toZh.results)) throw new Error(toZh?.error || '翻译失败')
+    if (toLang === 'zh') return toZh.results
+    const toTarget = await rpc({ action: 'pc:translate', dir: dirToLang(toLang), segments: toZh.results }, 120000)
+    if (!toTarget?.ok || !Array.isArray(toTarget.results)) throw new Error(toTarget?.error || '翻译失败')
+    return toTarget.results
   }
 
   async function switchMessageLang(msgEl, capsule, key, nextLang, isUser) {
     const record = messageCache.get(key)
     if (!record || record.loading) return
-    if (nextLang !== record.origin && record.plain === null && record.segments === null) {
+    if (!record.translations) record.translations = Object.create(null)
+    if (nextLang !== record.origin && !getTranslationEntry(record, nextLang)) {
       const blocks = isUser ? [getUserTextBlock(msgEl)].filter(Boolean) : getAgentBlocks(msgEl)
       if (!blocks.length) return
       const fullText = blocks.map((b) => b.innerText || '').join('\n\n').trim()
       record.loading = true
       capsule.dataset.phase = 'working'
       try {
-        if (isUser) {
+        let entry = { plain: null, segments: null }
+        if (isUser && nextLang === 'zh') {
           const hit = await rpc({ action: 'pc:lookup-origin', phrase: fullText })
-          if (hit?.ok && hit.zh) record.plain = hit.zh
+          if (hit?.ok && hit.zh) entry.plain = hit.zh
         }
-        if (record.plain === null) {
+        if (entry.plain === null) {
           const segs = blocks.flatMap((b) => collectInlineRuns(b.cloneNode(true)).map((r) => serializeRun(r, [])))
           if (!segs.length) throw new Error('无可用文本段落')
-          const foreignLang = record.origin === 'zh' ? targetLang : record.origin
-          const direction = record.origin === 'zh' ? dirToLang(targetLang) : dirFromLang(record.origin)
-          const res = await rpc({ action: 'pc:translate', dir: direction, segments: segs }, 120000)
-          if (!res?.ok) throw new Error(res?.error || '翻译失败')
-          record.segments = res.results
-          const translated = res.results.join('\n').trim()
-          const phrase = record.origin === 'zh' ? translated : fullText
-          const meaning = record.origin === 'zh' ? fullText : translated
-          if (phrase && meaning) {
+          if (record.origin !== 'zh' && nextLang !== 'zh') {
+            const zhCached = record.translations.zh
+            let zhSegs = zhCached?.segments || null
+            if (!zhSegs) {
+              const zhSource = zhCached?.plain ? [zhCached.plain] : null
+              if (zhSource) {
+                const res = await rpc({ action: 'pc:translate', dir: dirToLang(nextLang), segments: zhSource }, 120000)
+                if (!res?.ok || !res.results?.[0]) throw new Error(res?.error || '翻译失败')
+                entry.plain = res.results[0]
+              } else {
+                const toZh = await rpc({ action: 'pc:translate', dir: dirFromLang(record.origin), segments: segs }, 120000)
+                if (!toZh?.ok || !Array.isArray(toZh.results)) throw new Error(toZh?.error || '翻译失败')
+                record.translations.zh = { plain: null, segments: toZh.results }
+                zhSegs = toZh.results
+              }
+            }
+            if (entry.plain === null && zhSegs) {
+              const res = await rpc({ action: 'pc:translate', dir: dirToLang(nextLang), segments: zhSegs }, 120000)
+              if (!res?.ok || !Array.isArray(res.results)) throw new Error(res?.error || '翻译失败')
+              entry.segments = res.results
+            }
+          } else {
+            entry.segments = await translateSegmentsViaBridge(segs, record.origin, nextLang)
+          }
+          const translated = (entry.plain ?? entry.segments?.join('\n') ?? '').trim()
+          if (translated && fullText && (record.origin === 'zh' || nextLang === 'zh')) {
+            const foreignLang = record.origin === 'zh' ? nextLang : record.origin
+            const direction = record.origin === 'zh' ? dirToLang(nextLang) : dirFromLang(record.origin)
+            const phrase = record.origin === 'zh' ? translated : fullText
+            const meaning = record.origin === 'zh' ? fullText : translated
             rpc({ action: 'pc:record-phrase', phrase, meaning, lang: foreignLang, dir: direction }, 8000).catch(() => {})
           }
         }
+        record.translations[nextLang] = entry
         capsule.dataset.phase = ''
         capsule.title = ''
       } catch (err) {
@@ -575,22 +723,25 @@
     if (msgEl.isConnected) syncMirrorVisibility(isUser ? [getUserTextBlock(msgEl)] : getAgentBlocks(msgEl), record)
   }
 
-  function createCapsule(foreignLang, onPick, onSpeak) {
+  function createCapsule(onPick, onSpeak, showSpeak = true) {
     const cap = document.createElement('div')
     cap.className = 'pc-capsule'
-    for (const [lang, label] of [[foreignLang, BADGE_LABEL[foreignLang] || 'EN'], ['zh', 'ZH']]) {
+    for (const [lang, label] of [['en', 'EN'], ['es', 'ES'], ['ja', 'JA'], ['zh', 'ZH']]) {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.dataset.lang = lang
       btn.textContent = label
+      btn.title = `切换为${lang === 'zh' ? '中文' : LANG_NAME[lang]}`
       cap.append(btn)
     }
-    const audioBtn = document.createElement('button')
-    audioBtn.type = 'button'
-    audioBtn.dataset.lang = 'speak'
-    audioBtn.textContent = '读'
-    audioBtn.title = '按设定倍速朗读（按住 Shift 用 0.75x 慢速）'
-    cap.append(audioBtn)
+    if (showSpeak) {
+      const audioBtn = document.createElement('button')
+      audioBtn.type = 'button'
+      audioBtn.dataset.lang = 'speak'
+      audioBtn.textContent = '读'
+      audioBtn.title = '按当前所选语言朗读（按住 Shift 慢速）'
+      cap.append(audioBtn)
+    }
     for (const evt of ['pointerdown', 'mousedown']) cap.addEventListener(evt, (e) => e.stopPropagation())
     cap.addEventListener('click', (e) => {
       e.preventDefault()
@@ -615,14 +766,14 @@
         capsule?.remove()
         continue
       }
-      if (!messageCache.has(key)) messageCache.set(key, { selected: origin, origin, plain: null, segments: null })
+      if (!messageCache.has(key)) messageCache.set(key, { selected: origin, origin, translations: Object.create(null), renderedLang: null })
       const record = messageCache.get(key)
-      const foreign = record.origin === 'zh' ? targetLang : (record.origin || 'en')
-      if (!capsule || capsule.dataset.key !== key || capsule.dataset.foreign !== foreign) {
+      if (!capsule || capsule.dataset.key !== key || capsule.dataset.multi !== '2' || capsule.dataset.speak !== '0') {
         capsule?.remove()
-        capsule = createCapsule(foreign, (lang) => switchMessageLang(msgEl, capsule, key, lang, false), (slow) => speakFromMsg(msgEl, false, record, slow))
+        capsule = createCapsule((lang) => switchMessageLang(msgEl, capsule, key, lang, false), (slow) => speakFromMsg(msgEl, false, record, slow), false)
         capsule.dataset.key = key
-        capsule.dataset.foreign = foreign
+        capsule.dataset.multi = '2'
+        capsule.dataset.speak = '0'
         msgEl.append(capsule)
         highlightCapsule(capsule, record)
       }
@@ -632,7 +783,7 @@
         const disabled = live && btn.dataset.lang !== record.origin
         if (btn.disabled !== disabled) {
           btn.disabled = disabled
-          btn.title = disabled ? '正在生成中，完成后可用' : (btn.dataset.lang === 'speak' ? '按设定倍速朗读（Shift 慢速）' : '')
+          btn.title = disabled ? '正在生成中，完成后可用' : (btn.dataset.lang === 'speak' ? '按当前所选语言朗读（Shift 慢速）' : '')
         }
       })
       const msgRect = msgEl.getBoundingClientRect()
@@ -650,18 +801,18 @@
       const key = `u:${msgEl.dataset.nativeChatMessageId || ''}`
       let capsule = msgEl.querySelector(':scope > .pc-capsule')
       const origin = textEl ? detectLang(textEl.textContent || '') : null
-      if (!bubble || !textEl || key === 'u:' || (!messageCache.has(key) && (!origin || origin === 'zh'))) {
+      if (!bubble || !textEl || key === 'u:' || (!messageCache.has(key) && !origin)) {
         capsule?.remove()
         continue
       }
-      if (!messageCache.has(key)) messageCache.set(key, { selected: origin, origin, plain: null, segments: null })
+      if (!messageCache.has(key)) messageCache.set(key, { selected: origin, origin, translations: Object.create(null), renderedLang: null })
       const record = messageCache.get(key)
-      const foreign = record.origin === 'zh' ? targetLang : (record.origin || 'en')
-      if (!capsule || capsule.dataset.key !== key || capsule.dataset.foreign !== foreign) {
+      if (!capsule || capsule.dataset.key !== key || capsule.dataset.multi !== '2' || capsule.dataset.speak !== '1') {
         capsule?.remove()
-        capsule = createCapsule(foreign, (lang) => switchMessageLang(msgEl, capsule, key, lang, true), (slow) => speakFromMsg(msgEl, true, record, slow))
+        capsule = createCapsule((lang) => switchMessageLang(msgEl, capsule, key, lang, true), (slow) => speakFromMsg(msgEl, true, record, slow), true)
         capsule.dataset.key = key
-        capsule.dataset.foreign = foreign
+        capsule.dataset.multi = '2'
+        capsule.dataset.speak = '1'
         msgEl.append(capsule)
         highlightCapsule(capsule, record)
       }
@@ -670,6 +821,150 @@
       capsule.style.right = `${Math.max(0, msgEl.clientWidth - (bubble.offsetLeft + bubble.offsetWidth))}px`
     }
   }
+
+  // 仅在同一条消息或同一个输入框中选词时显示。选中文字本身不会触发请求。
+  let selectionBar = null
+  function dismissSelection() {
+    selectionBar?.remove()
+    selectionBar = null
+  }
+
+  function showSelection(event) {
+    if (selectionBar?.contains(event.target)) return
+    if (event.type === 'mouseup' && event.button !== 0) return
+    if (event.type === 'keyup' && !event.shiftKey && !((event.metaKey || event.ctrlKey) && event.key === 'a')) return
+    dismissSelection()
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
+    const range = selection.getRangeAt(0)
+    const element = (node) => node.nodeType === 1 ? node : node.parentElement
+    const scope = element(range.commonAncestorContainer)?.closest(`${EDITOR_SELECTOR},[data-native-chat-message-author]`)
+    if (!scope || element(range.startContainer)?.closest('button,input,textarea,.pc-capsule')) return
+    const selected = selection.toString()
+    const text = selected.trim()
+    if (!text) return
+    const rect = range.getBoundingClientRect()
+    const composer = scope.matches(EDITOR_SELECTOR)
+    const origin = composer ? 'compose' : 'message'
+    const msgKey = !composer ? scope.querySelector(':scope > .pc-capsule')?.dataset?.key : null
+    const shownLang = msgKey ? messageCache.get(msgKey)?.selected : null
+    const guess = shownLang && !KANA_REGEX.test(text) && (shownLang === 'es' || shownLang === 'ja' || shownLang === 'en') && !HAN_REGEX.test(text)
+      ? shownLang
+      : shownLang === 'ja' && !SPANISH_MARK.test(text)
+        ? 'ja'
+        : KANA_REGEX.test(text) ? 'ja' : HAN_REGEX.test(text) ? 'zh' :
+          SPANISH_MARK.test(text) || targetLang === 'es' ? 'es' : 'en'
+    const bar = document.createElement('div')
+    bar.className = 'pc-selection'
+    bar.setAttribute('role', 'group')
+    bar.setAttribute('aria-label', 'PolyCove 选词工具')
+    const actions = document.createElement('div')
+    const choice = document.createElement('select')
+    choice.setAttribute('aria-label', '选词翻译方向')
+    for (const foreign of ['en', 'es', 'ja']) {
+      for (const dir of [dirToLang(foreign), dirFromLang(foreign)]) {
+        const option = document.createElement('option')
+        option.value = dir
+        option.textContent = dir.toUpperCase().replace('2', ' → ')
+        choice.append(option)
+      }
+    }
+    choice.value = guess === 'zh' ? dirToLang(targetLang) : dirFromLang(guess)
+    actions.append(choice)
+    const other = document.createElement('textarea')
+    other.setAttribute('aria-label', '选词译文')
+    other.placeholder = '输入对应译文，或点击「翻译」'
+    other.rows = 3
+    other.hidden = true
+    const status = document.createElement('span')
+    status.setAttribute('role', 'status')
+    const position = () => {
+      const left = Math.min(rect.left, window.innerWidth - bar.offsetWidth - 8)
+      const above = rect.top - bar.offsetHeight - 7
+      const below = Math.min(rect.bottom + 7, window.innerHeight - bar.offsetHeight - 8)
+      bar.style.left = `${Math.max(8, left)}px`
+      bar.style.top = `${Math.max(8, above >= 8 ? above : below)}px`
+    }
+    const note = (message, error = false) => {
+      status.textContent = message
+      status.dataset.error = error ? '1' : '0'
+      position()
+    }
+    const button = (label, action) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.textContent = label
+      btn.addEventListener('mousedown', (e) => e.preventDefault())
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation()
+        try { await action(e) } catch (err) { note(err?.message || '操作失败', true) }
+      })
+      actions.append(btn)
+      return btn
+    }
+    choice.onchange = () => { other.hidden = true; other.value = ''; note('') }
+    button('复制', async () => {
+      await navigator.clipboard.writeText(selected)
+      note('已复制')
+    })
+    const translate = button('翻译', async () => {
+      if (!scope.isConnected) return dismissSelection()
+      translate.disabled = choice.disabled = save.disabled = other.disabled = true
+      note('正在翻译…')
+      try {
+        const res = await rpc({ action: 'pc:translate', dir: choice.value, segments: [text] }, 120000)
+        if (!res?.ok || !res.results?.[0]) throw new Error(res?.error || '翻译失败')
+        other.value = res.results[0]
+        other.hidden = false
+        note('')
+      } finally {
+        translate.disabled = choice.disabled = other.disabled = false
+        save.disabled = incognito
+      }
+    })
+    button('朗读', async (e) => {
+      const res = await rpc({ action: 'pc:speak', text, lang: choice.value.split('2')[0], slow: e.shiftKey }, 65000)
+      if (!res?.ok) throw new Error(res?.error || '朗读失败')
+      note('')
+    }).title = '朗读选中文字，按住 Shift 慢读'
+    const save = button('收录', async () => {
+      if (!other.value.trim()) {
+        other.hidden = false
+        note('请补充译文后再次点击「收录」')
+        other.focus()
+        return
+      }
+      const dir = choice.value
+      const pair = dir.startsWith('zh2') ? { phrase: other.value, meaning: text } : { phrase: text, meaning: other.value }
+      save.disabled = true
+      try {
+        const res = await rpc({ action: 'pc:add-phrase', dir, origin, ...pair }, 8000)
+        if (!res?.ok) throw new Error(res?.error || '收录失败')
+        note(res.merged ? '学习本中已有这条记录' : '已加入学习本')
+      } finally { save.disabled = incognito }
+    })
+    save.disabled = incognito
+    save.title = incognito ? '无痕模式下暂停收录' : '将选中文字和译文加入学习本'
+    button('×', dismissSelection).setAttribute('aria-label', '关闭选词工具')
+    bar.append(actions, other, status)
+    document.body.append(bar)
+    selectionBar = bar
+    position()
+  }
+
+  function dismissOutside(event) {
+    if (selectionBar && !selectionBar.contains(event.target)) dismissSelection()
+  }
+  function dismissOnKey(event) {
+    if (event.key === 'Escape') dismissSelection()
+    else if (!event.shiftKey && !event.metaKey && !event.ctrlKey) dismissOutside(event)
+  }
+  document.addEventListener('pointerdown', dismissOutside, true)
+  document.addEventListener('scroll', dismissOutside, true)
+  document.addEventListener('keydown', dismissOnKey, true)
+  document.addEventListener('mouseup', showSelection, true)
+  document.addEventListener('keyup', showSelection, true)
+  window.addEventListener('resize', dismissSelection)
 
   const refreshAll = () => {
     mountPills()
@@ -695,13 +990,20 @@
   }, 1500)
 
   return () => {
+    dismissSelection()
+    document.removeEventListener('pointerdown', dismissOutside, true)
+    document.removeEventListener('scroll', dismissOutside, true)
+    document.removeEventListener('keydown', dismissOnKey, true)
+    document.removeEventListener('mouseup', showSelection, true)
+    document.removeEventListener('keyup', showSelection, true)
+    window.removeEventListener('resize', dismissSelection)
     observer.disconnect()
     clearInterval(keepalive)
     if (scheduled !== null) clearTimeout(scheduled)
     document.removeEventListener('keydown', handleKeydown, true)
     document.removeEventListener('click', handleSendClick, true)
     pillSet.forEach((p) => p.remove())
-    document.querySelectorAll('.pc-pill,.pc-capsule,.pc-mirror').forEach((n) => n.remove())
+    document.querySelectorAll('.pc-pill-group,.pc-pill,.pc-capsule,.pc-mirror').forEach((n) => n.remove())
     document.querySelectorAll(`[${HIDE_ATTR}]`).forEach((n) => n.removeAttribute(HIDE_ATTR))
     styleEl.remove()
   }

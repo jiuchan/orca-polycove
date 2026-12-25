@@ -11,6 +11,14 @@
 - **Safe DOM rendering**: model output is inserted exclusively as plain text nodes; cloned `<a>` shells strip `href` attributes.
 - **Clean lifecycle**: stopping, disabling, or unloading the plugin terminates the bridge daemon and active speech process outside of an explicit Orca relaunch window.
 
+## Clipboard and optional backups
+
+The Copy buttons write text to the system clipboard on demand. The plugin does not read clipboard contents. The chat selection toolbar starts translation only when you choose that action.
+
+Local folder / OneDrive backup requires an explicit absolute (or `~/`) path and writes a new timestamped CSV atomically (`0600`) without modifying folder permissions. Google Drive backup requires a local rclone configuration. rclone handles Google authorization and credentials separately from PolyCove. Use a private destination and the [`drive.file` scope](https://rclone.org/drive/). The panel lists configured Drive names when requested. On confirmation, the worker verifies the destination name and record count and streams the CSV to rclone over standard input. Incognito mode and detected credential patterns block both local folder and Google Drive backups.
+
+The CSV is plain text. Review saved pairs for confidential information before uploading, since pattern checks cannot identify every secret. Shared folder permissions can expose the file to other users. Remove old backups in Google Drive separately.
+
 ## Known Inherent Trade-off
 
 The **Workbench / Compact / Review** panel modes work with **zero debug ports**.

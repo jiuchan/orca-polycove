@@ -16,13 +16,16 @@ Translate between **Chinese ⇄ English / Spanish / Japanese**, practice pronunc
 ## Features
 
 - **Three Switchable UI Layouts** (persisted across sessions)
-  - **Workbench**: Status overview card with tabbed Translation, Phrasebook, Engine, and Security views.
-  - **Compact**: Single-screen translator with collapsible drawers for Phrasebook, Engine, and Security.
-  - **Review**: Flashcard-first self-testing mode with reveal/hide meaning, card flipping, and instant playback.
+  - **Workbench** keeps translation, the phrasebook, engine settings, and security in separate tabs. Use **⇄ 换向** to swap languages and reuse the translation as your next input.
+  - **Compact** puts the translator first and folds the phrasebook and settings into expandable sections.
+  - **Review** opens on a flashcard. Reveal or hide its meaning, listen at your preferred speed, or filter the deck from the phrasebook tab.
 - **Multilingual Translation**: `ZH ⇄ EN`, `ZH ⇄ ES` (Spanish), and `ZH ⇄ JA` (Japanese).
+- **Text actions** appear above both fields. Copy a field, listen in its language, or choose **收录** to edit a vocabulary pair before saving it. **翻译** translates the input. **回译** shows a separate back-translation for comparison and leaves the original pair intact.
 - **Offline Speech with Speed Multipliers**: Uses native OS speech synthesis (`Samantha` / `Mónica` / `Kyoko` on macOS, `System.Speech` on Windows, `spd-say` on Linux) with **`0.5x`, `0.75x`, `1.0x`, `1.25x`, `1.5x`, and `2.0x`** speed options (`Shift` + click for quick `0.75x`).
 - **Automatic Study Notebook**: Deduplicates translated phrases with hit counts into `~/.orca/polycove/phrases.json` and a readable `~/.orca/polycove/study-notes.md`. Filter by language, search keywords, and export to **Markdown** or **Anki-friendly CSV**.
 - **Optional In-Chat Capsule Overlay**: Uses `MutationObserver` and a frosted capsule UI (`PC EN` / `ES` / `JA` with language-coded accents) to translate before sending (`Option/Alt + Enter` sends the original text) and toggle translations inline. Code blocks, `@files`, and formatting stay intact via `[[#n]]` placeholders and `<segN>` tags.
+- With the overlay enabled, select text in a chat draft or reply to copy, translate, read aloud, or save it. Selection alone sends no request. You can edit the meaning before saving.
+- [Manual backup to OneDrive / local folders or Google Drive](#manual-phrasebook-backup) saves the phrasebook as a dated CSV file.
 - **Hardened Security by Default**: See [Security](#security) and [SECURITY.md](SECURITY.md).
 
 ## Supported Engines
@@ -58,6 +61,23 @@ orca plugin dev load .
 orca plugin dev load . --approve <fingerprint>
 orca plugin open local.polycove
 ```
+
+## Manual phrasebook backup
+
+### Option 1: OneDrive / custom local folder (recommended, zero OAuth)
+
+1. Open **学习本 → 备份与导出 → OneDrive / 本地备份**. Pick a detected OneDrive folder from the dropdown (for example `~/OneDrive/PolyCove`), or enter any absolute / `~/` folder path.
+2. Click **保存路径** to remember the destination, verify the total count, and click **确认备份** to write a new timestamped CSV file atomically.
+
+### Option 2: Google Drive (via rclone)
+
+1. Install [rclone](https://rclone.org/install/) on the Orca host. Run `rclone config` and follow the [Google Drive setup](https://rclone.org/drive/) to create a Google Drive connection named, for example, `study-drive`. Choose the limited `drive.file` scope and complete Google sign-in. Use [your own OAuth client ID](https://rclone.org/drive/#making-your-own-client-id) if prompted.
+2. Open **学习本 → 备份与导出 → Google Drive 备份** and click **检测 rclone 连接**. This lists local Google Drive connections. Choose one that points to a private location.
+3. Check the destination and total, then click **确认上传**. Each click creates a new timestamped CSV in the connection’s `PolyCove/` folder. The success message shows the path.
+
+Each backup includes **all saved vocabulary and translation pairs**, even when a search or language filter is active. The CSV contains language, phrase, meaning, date, source, and hit count. Drafts, chat history, caches, settings, and API keys are excluded. To include records from an older installation, first review and import them with **导入旧记录**.
+
+Backups are manual and unavailable in incognito mode. The CSV is readable by anyone with access to the file or synced folder. Deleting local entries leaves existing backups in place.
 
 ## Security
 

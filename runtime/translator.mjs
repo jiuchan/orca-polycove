@@ -20,6 +20,7 @@ import {
   writePrivateFile
 } from './guard.mjs'
 import {
+  addVocabulary,
   countPhrases,
   exportPhrases,
   langOfDirection,
@@ -29,6 +30,7 @@ import {
   STORE_ROOT,
   wipePhrases
 } from './phrasebook.mjs'
+import { DEFAULT_INDEXTTS_ENDPOINT, DEFAULT_INDEXTTS_MODEL } from './indextts.mjs'
 import { DEFAULT_VOICE_BY_LANG, discoverVoices, haltSpeech, speakPhrase } from './voice.mjs'
 
 export const PREFS_FILE = join(STORE_ROOT, 'preferences.json')
@@ -69,7 +71,11 @@ export const DEFAULT_PREFS = {
   voiceEn: DEFAULT_VOICE_BY_LANG.en,
   voiceEs: DEFAULT_VOICE_BY_LANG.es,
   voiceJa: DEFAULT_VOICE_BY_LANG.ja,
-  speechRate: 180
+  speechRate: 180,
+  ttsEngine: 'system',
+  indexTtsEndpoint: DEFAULT_INDEXTTS_ENDPOINT,
+  indexTtsModel: DEFAULT_INDEXTTS_MODEL,
+  indexTtsRefDir: ''
 }
 
 const DIRECTION_SYSTEM = {
@@ -134,7 +140,11 @@ export function normalizePrefs(input) {
     voiceEn: cleanVoice(src.voiceEn, DEFAULT_PREFS.voiceEn),
     voiceEs: cleanVoice(src.voiceEs, DEFAULT_PREFS.voiceEs),
     voiceJa: cleanVoice(src.voiceJa, DEFAULT_PREFS.voiceJa),
-    speechRate: Number.isFinite(rateRaw) ? Math.min(380, Math.max(80, Math.round(rateRaw))) : DEFAULT_PREFS.speechRate
+    speechRate: Number.isFinite(rateRaw) ? Math.min(380, Math.max(80, Math.round(rateRaw))) : DEFAULT_PREFS.speechRate,
+    ttsEngine: src.ttsEngine === 'indextts' ? 'indextts' : 'system',
+    indexTtsEndpoint: pickStr(src.indexTtsEndpoint, DEFAULT_PREFS.indexTtsEndpoint),
+    indexTtsModel: pickStr(src.indexTtsModel, DEFAULT_PREFS.indexTtsModel),
+    indexTtsRefDir: typeof src.indexTtsRefDir === 'string' ? src.indexTtsRefDir.trim() : ''
   }
 }
 
@@ -539,6 +549,8 @@ export async function dispatchBridgeRpc(msg, apiKey) {
     case 'pc:lookup-origin':
       if (typeof msg.phrase !== 'string' || msg.phrase.length > MAX_PAYLOAD_LEN) return { ok: false, error: '参数超限' }
       return { ok: true, zh: lookupOriginPair(msg.phrase) }
+    case 'pc:add-phrase':
+      return addVocabulary({ ...msg, origin: msg.origin === 'compose' ? 'compose' : 'message' }, loadPrefs())
     case 'pc:record-phrase': {
       const prefs = loadPrefs()
       if (!prefs.autoSaveNotes || prefs.incognito) return { ok: true, saved: false }
@@ -552,9 +564,23 @@ export async function dispatchBridgeRpc(msg, apiKey) {
     case 'pc:speak': {
       if (typeof msg.text !== 'string' || !msg.text.trim()) return { ok: false, error: '无朗读内容' }
       const prefs = loadPrefs()
-      const lang = msg.lang === 'es' || msg.lang === 'ja' || msg.lang === 'en' ? msg.lang : prefs.targetLang
-      const voice = lang === 'es' ? prefs.voiceEs : lang === 'ja' ? prefs.voiceJa : prefs.voiceEn
-      return speakPhrase({ text: msg.text, lang, voice, rate: prefs.speechRate, speed: msg.speed, slow: !!msg.slow })
+      const lang = ['zh', 'en', 'es', 'ja'].includes(msg.lang) ? msg.lang : prefs.targetLang
+      const voice = lang === 'zh' ? DEFAULT_VOICE_BY_LANG.zh : lang === 'es' ? prefs.voiceEs : lang === 'ja' ? prefs.voiceJa : prefs.voiceEn
+      return speakPhrase({
+        text: msg.text,
+        lang,
+        voice,
+        rate: prefs.speechRate,
+        speed: msg.speed,
+        slow: !!msg.slow,
+        tts: {
+          engine: prefs.ttsEngine,
+          endpoint: prefs.indexTtsEndpoint,
+          model: prefs.indexTtsModel,
+          refDir: prefs.indexTtsRefDir,
+          incognito: prefs.incognito
+        }
+      })
     }
     case 'pc:halt-speech':
       return haltSpeech()
@@ -578,6 +604,15 @@ export async function dispatchBridgeRpc(msg, apiKey) {
     case 'pc:toggle-chat':
       if (!isValidRecordKey(msg.chatId)) return { ok: false, error: 'chatId 非法' }
       return { ok: true, chats: writeChatFlag(msg.chatId, Boolean(msg.active)) }
+    case 'pc:set-lang': {
+      if (msg.lang !== 'en' && msg.lang !== 'es' && msg.lang !== 'ja') return { ok: false, error: '目标语种非法' }
+      const raw = readJsonFile(PREFS_FILE, {})
+      const next = raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? { ...raw, targetLang: msg.lang, langSyncAt: Date.now() }
+        : { targetLang: msg.lang, langSyncAt: Date.now() }
+      writePrivateFile(PREFS_FILE, JSON.stringify(next, null, 2))
+      return { ok: true, targetLang: msg.lang }
+    }
     default:
       return { ok: false, error: `未知操作：${String(msg.action).slice(0, 40)}` }
   }
@@ -586,7 +621,7 @@ export async function dispatchBridgeRpc(msg, apiKey) {
 // ---- CLI 入口（敏感输入只走 stdin）----
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cmd = process.argv[2]
-  const emit = (payload) => { process.stdout.write(JSON.stringify(payload)); process.exit(0) }
+  const emit = (payload) => { process.stdout.write(JSON.stringify(payload), () => process.exit(0)) }
   const data = (await readStdinPayload()) || {}
   const prefs = loadPrefs()
   const apiKey = typeof data.key === 'string' ? data.key : ''
@@ -600,7 +635,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const text = typeof data.text === 'string' ? data.text : ''
     runTranslation(prefs, apiKey, dir, [text])
       .then((res) => {
-        if (prefs.autoSaveNotes && !prefs.incognito) {
+        if (!data.preview && prefs.autoSaveNotes && !prefs.incognito) {
           const toForeign = dir.startsWith('zh2')
           recordPhrase({
             phrase: toForeign ? res.results[0] : text,
@@ -622,6 +657,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     discoverVoices()
       .then((catalog) => emit({ ok: true, catalog }))
       .catch(() => emit({ ok: true, catalog: { en: [], es: [], ja: [] } }))
+  } else if (cmd === '--phrase-add') {
+    try {
+      emit(addVocabulary({ phrase: data.phrase, meaning: data.meaning, dir: data.dir }, prefs))
+    } catch {
+      emit({ ok: false, error: '学习本写入失败，请检查数据目录权限' })
+    }
   } else if (cmd === '--phrases-query') {
     emit(queryPhrases({ keyword: data.keyword, lang: data.lang, limit: data.limit }))
   } else if (cmd === '--phrases-remove') {
@@ -629,7 +670,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   } else if (cmd === '--phrases-wipe') {
     emit(wipePhrases())
   } else if (cmd === '--phrases-export') {
-    emit(exportPhrases(data.format === 'csv' ? 'csv' : 'md'))
+    emit(exportPhrases(data.format === 'csv' ? 'csv' : 'md', { drive: data.drive === true }))
   } else if (cmd === '--import-legacy') {
     emit(importLegacyNotebook())
   } else {

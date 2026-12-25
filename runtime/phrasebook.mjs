@@ -128,12 +128,12 @@ function isMeaningfulPhrase(phrase, lang) {
     : /[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/.test(phrase)
 }
 
-export function recordPhrase({ phrase, meaning, lang, dir = 'zh2en', origin = 'studio', engineModel = '' }) {
+export function recordPhrase({ phrase, meaning, lang, dir = 'zh2en', origin = 'studio', engineModel = '', manual = false }) {
   const safeLang = ALLOWED_LANGS.has(lang) ? lang : langOfDirection(dir)
   const cleanPhrase = stripStudyNoise(phrase)
   const cleanMeaning = stripStudyNoise(meaning)
   if (!cleanPhrase || !cleanMeaning) return { saved: false, reason: 'empty' }
-  if (!isMeaningfulPhrase(cleanPhrase, safeLang)) return { saved: false, reason: 'invalid-phrase' }
+  if (!isMeaningfulPhrase(cleanPhrase, safeLang) && !(manual && /^[A-Za-zÀ-ÖØ-öø-ÿ]$/.test(cleanPhrase))) return { saved: false, reason: 'invalid-phrase' }
   if (findCredentialTags(cleanPhrase).length > 0 || findCredentialTags(cleanMeaning).length > 0) {
     return { saved: false, reason: 'credential-blocked' }
   }
@@ -144,6 +144,8 @@ export function recordPhrase({ phrase, meaning, lang, dir = 'zh2en', origin = 's
   const items = readAll()
   const found = items.find((item) => item.key === key)
   if (found) {
+    // 手动重复收录不增加复习次数，也不修改原有来源。
+    if (manual) return { saved: true, total: items.length, merged: true }
     found.hits = (Number(found.hits) || 1) + 1
     found.updatedAt = now
     found.origin = safeOrigin
@@ -166,6 +168,23 @@ export function recordPhrase({ phrase, meaning, lang, dir = 'zh2en', origin = 's
   const capped = items.slice(0, MAX_PHRASES)
   persist(capped)
   return { saved: true, total: capped.length, merged: !!found }
+}
+
+export function addVocabulary({ phrase, meaning, dir, origin = 'studio' }, prefs) {
+  if (prefs.incognito) return { ok: false, error: '无痕模式下无法收录到学习本' }
+  if (!/^(?:zh2(?:en|es|ja)|(?:en|es|ja)2zh)$/.test(dir)) return { ok: false, error: '翻译方向无效' }
+  if (typeof phrase !== 'string' || typeof meaning !== 'string' || !phrase.trim() || !meaning.trim()) {
+    return { ok: false, error: '请填写外语和中文释义' }
+  }
+  if (phrase.length > MAX_FIELD_LEN || meaning.length > MAX_FIELD_LEN) {
+    return { ok: false, error: `每栏最多 ${MAX_FIELD_LEN} 个字符，请摘录较短的内容` }
+  }
+  if (findCredentialTags(phrase).length || findCredentialTags(meaning).length) {
+    return { ok: false, error: '内容含有疑似凭证，已阻止收录' }
+  }
+  const entry = recordPhrase({ phrase, meaning, dir, lang: langOfDirection(dir), origin, manual: true })
+  if (!entry.saved) return { ok: false, error: '请检查外语词句和中文释义是否有效' }
+  return { ok: true, merged: entry.merged }
 }
 
 export function queryPhrases({ keyword = '', lang = 'all', limit = 40 } = {}) {
@@ -211,8 +230,11 @@ export function wipePhrases() {
   return { ok: true, removed }
 }
 
-export function exportPhrases(format = 'md') {
+export function exportPhrases(format = 'md', { drive = false } = {}) {
   const all = readAll()
+  if (drive && all.some((row) => findCredentialTags(row.phrase).length || findCredentialTags(row.meaning).length)) {
+    return { ok: false, error: '学习本中含疑似凭证，已阻止上传。请先检查并移除相关记录。' }
+  }
   if (format === 'csv') {
     return {
       ok: true,

@@ -1,6 +1,44 @@
 // 面板端离线朗读管理器：直接持有系统 TTS 子进程以支持即时停止与 0.5x~2.0x 倍速。
 import { spawn } from 'node:child_process'
-import type { FlowPreferences, SpeechOutcome, TargetLanguage, VoiceCatalog } from '../contracts'
+import { pathToFileURL } from 'node:url'
+import type { FlowPreferences, SpeechLanguage, SpeechOutcome, TargetLanguage, VoiceCatalog } from '../contracts'
+import { PATHS } from './runtime-paths'
+
+type IndexTtsModule = {
+  probeIndexTts: (endpoint?: string) => Promise<{ ok: boolean; model?: string; languages?: string[]; error?: string }>
+  purgeTtsCache: () => number
+  playIndexTtsSpeech: (args: {
+    text: string
+    lang: string
+    wpm: number
+    tts: { endpoint?: string; model?: string; refDir?: string; incognito?: boolean }
+    onChild: (next: ReturnType<typeof spawn> | null, prev: ReturnType<typeof spawn>) => void
+  }) => Promise<SpeechOutcome>
+}
+
+let indexTtsMod: Promise<IndexTtsModule> | null = null
+function loadIndexTts(): Promise<IndexTtsModule> {
+  if (!indexTtsMod) indexTtsMod = import(pathToFileURL(PATHS.indexTtsScript).href) as Promise<IndexTtsModule>
+  return indexTtsMod
+}
+
+export async function probeLocalIndexTts(endpoint?: string) {
+  try {
+    const mod = await loadIndexTts()
+    return await mod.probeIndexTts(endpoint)
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+export async function clearLocalTtsCache(): Promise<number> {
+  try {
+    const mod = await loadIndexTts()
+    return mod.purgeTtsCache()
+  } catch {
+    return 0
+  }
+}
 
 const IS_WIN = process.platform === 'win32'
 const BASE_WPM = 180
@@ -22,7 +60,7 @@ export function cleanTextForSpeech(raw: string): string {
     .replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 1000)
+    .slice(0, 12000)
 }
 
 function guessLanguage(text: string, hint: TargetLanguage): TargetLanguage {
@@ -43,17 +81,43 @@ export async function startLocalSpeech(
   text: string,
   prefs: FlowPreferences,
   catalog: VoiceCatalog,
-  opts?: { lang?: TargetLanguage; voice?: string; rate?: number; speed?: number; slow?: boolean }
+  opts?: { lang?: SpeechLanguage; voice?: string; rate?: number; speed?: number; slow?: boolean }
 ): Promise<SpeechOutcome> {
   const cleaned = cleanTextForSpeech(text)
   if (!cleaned) return { ok: false, error: '没有可朗读的文本' }
   haltLocalSpeech()
-  const resolvedLang = guessLanguage(cleaned, opts?.lang || prefs.targetLang || 'en')
-  const defaultVoice = resolvedLang === 'es' ? prefs.voiceEs : resolvedLang === 'ja' ? prefs.voiceJa : prefs.voiceEn
+  const resolvedLang = opts?.lang ?? guessLanguage(cleaned, prefs.targetLang)
+  const defaultVoice = resolvedLang === 'zh' ? 'Tingting' : resolvedLang === 'es' ? prefs.voiceEs : resolvedLang === 'ja' ? prefs.voiceJa : prefs.voiceEn
   const factor = Number(opts?.speed)
   const rawRate = opts?.slow ? 135 : (Number.isFinite(factor) && factor > 0 ? BASE_WPM * factor : Number(opts?.rate ?? prefs.speechRate))
   const wpm = Number.isFinite(rawRate) ? Math.min(380, Math.max(80, Math.round(rawRate))) : BASE_WPM
   const requested = String(opts?.voice || defaultVoice || 'Samantha').trim()
+
+  let usedFallback = false
+  let fallbackReason = ''
+  if (prefs.ttsEngine === 'indextts') {
+    try {
+      const mod = await loadIndexTts()
+      return await mod.playIndexTtsSpeech({
+        text: cleaned,
+        lang: resolvedLang,
+        wpm,
+        tts: {
+          endpoint: prefs.indexTtsEndpoint,
+          model: prefs.indexTtsModel,
+          refDir: prefs.indexTtsRefDir,
+          incognito: prefs.incognito
+        },
+        onChild: (next, prev) => {
+          if (next) liveProc = next
+          else if (liveProc === prev) liveProc = null
+        }
+      })
+    } catch (err) {
+      usedFallback = true
+      fallbackReason = String((err as Error)?.message || err).slice(0, 160)
+    }
+  }
 
   let cmd = ''
   let args: string[] = []
@@ -61,20 +125,24 @@ export async function startLocalSpeech(
   let usedVoice = requested
 
   if (process.platform === 'darwin') {
-    const pool = catalog[resolvedLang] || catalog.en
-    const hit = pool.find((v) => v.id.toLowerCase() === requested.toLowerCase())
-    usedVoice = hit ? hit.id : (pool[0]?.id || FALLBACK_VOICE_CATALOG[resolvedLang][0].id)
+    if (resolvedLang === 'zh') {
+      usedVoice = 'Tingting'
+    } else {
+      const pool = catalog[resolvedLang] || catalog.en
+      const hit = pool.find((v) => v.id.toLowerCase() === requested.toLowerCase())
+      usedVoice = hit?.id || pool[0]?.id || FALLBACK_VOICE_CATALOG[resolvedLang][0].id
+    }
     cmd = '/usr/bin/say'
     args = ['-v', usedVoice, '-r', String(wpm), '--', cleaned]
   } else if (IS_WIN) {
     const psSpeed = Math.max(-5, Math.min(5, Math.round((wpm - BASE_WPM) / 25)))
     cmd = 'powershell.exe'
-    args = ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Speech; $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v.Rate = ${psSpeed}; $v.Speak($env:PC_SPEAK_TEXT)`]
-    env = { SYSTEMROOT: process.env.SYSTEMROOT || 'C:\\Windows', PATH: process.env.PATH || '', PC_SPEAK_TEXT: cleaned }
+    args = ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Speech; $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice = $v.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $env:PC_SPEAK_LANG } | Select-Object -First 1; if ($voice) { $v.SelectVoice($voice.VoiceInfo.Name) }; $v.Rate = ${psSpeed}; $v.Speak($env:PC_SPEAK_TEXT)`]
+    env = { SYSTEMROOT: process.env.SYSTEMROOT || 'C:\\Windows', PATH: process.env.PATH || '', PC_SPEAK_LANG: resolvedLang, PC_SPEAK_TEXT: cleaned }
     usedVoice = 'System.Speech'
   } else {
     cmd = 'spd-say'
-    args = ['-r', String(Math.max(-50, Math.min(50, Math.round((wpm - BASE_WPM) / 2)))), '--', cleaned]
+    args = ['-l', resolvedLang, '-r', String(Math.max(-50, Math.min(50, Math.round((wpm - BASE_WPM) / 2)))), '--', cleaned]
     usedVoice = 'spd-say'
   }
 
@@ -92,9 +160,19 @@ export async function startLocalSpeech(
       if (liveProc === child) liveProc = null
       finish({ ok: false, error: `系统朗读不可用：${err.message}` })
     })
-    child.on('exit', () => {
+    child.on('exit', (code) => {
+      if (code) finish({ ok: false, error: '朗读失败，请检查系统是否已安装对应语音' })
       if (liveProc === child) liveProc = null
     })
-    setTimeout(() => finish({ ok: true, voice: usedVoice, lang: resolvedLang, wpm, chars: cleaned.length }), 120)
+    setTimeout(() => finish({
+      ok: true,
+      engine: 'system',
+      fallback: usedFallback,
+      ...(fallbackReason ? { fallbackReason } : {}),
+      voice: usedVoice,
+      lang: resolvedLang,
+      wpm,
+      chars: cleaned.length
+    }), 120)
   })
 }

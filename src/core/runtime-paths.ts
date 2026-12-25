@@ -24,6 +24,7 @@ export const PATHS = {
   relaunchLog: join(STORE_DIR, 'relaunch.log'),
   bridgeScript: join(ROOT_DIR, 'runtime', 'cdp-bridge.mjs'),
   translatorScript: join(ROOT_DIR, 'runtime', 'translator.mjs'),
+  indexTtsScript: join(ROOT_DIR, 'runtime', 'indextts.mjs'),
   relaunchScript: join(ROOT_DIR, 'runtime', 'app-relaunch.mjs'),
   overlayScript: join(ROOT_DIR, 'browser', 'overlay.js')
 }
