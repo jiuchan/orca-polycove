@@ -70,6 +70,15 @@ function isLoopbackName(hostname: string): boolean {
   return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]'
 }
 
+export function requiresApiKey(engine: EngineId, endpoint: string): boolean {
+  if (engine === 'ollama') return false
+  try {
+    const url = new URL(endpoint)
+    if (engine === 'openai' && url.protocol === 'http:' && isLoopbackName(url.hostname) && !url.username && !url.password) return false
+  } catch {}
+  return true
+}
+
 export function validateEndpoint(raw: string, engine: EngineId, fallback: string): string {
   const text = raw.trim() || fallback
   let url: URL
@@ -80,7 +89,7 @@ export function validateEndpoint(raw: string, engine: EngineId, fallback: string
   }
   if (url.username || url.password) throw new Error('接口地址不能包含用户名或密码')
   if (url.search || url.hash) throw new Error('接口地址不能包含查询参数或锚点')
-  if (engine === 'ollama') {
+  if (engine === 'ollama' || (engine === 'openai' && url.protocol === 'http:' && isLoopbackName(url.hostname))) {
     if (url.protocol === 'http:' && !isLoopbackName(url.hostname)) {
       throw new Error('Ollama 明文 HTTP 仅允许本机回环地址（127.0.0.1 / localhost / ::1）')
     }

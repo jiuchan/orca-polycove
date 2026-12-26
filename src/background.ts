@@ -24,7 +24,7 @@ import { backupToDrive, driveRemotes } from './core/drive-backup'
 import { backupToFolder, detectOneDrivePaths, normalizeBackupDir } from './core/local-backup'
 import { copyText } from './core/clipboard'
 import { clearLocalTtsCache, FALLBACK_VOICE_CATALOG, fetchLocalVoicePacks, haltLocalSpeech, probeLocalIndexTts, startLocalSpeech } from './core/speech-engine'
-import { createRelaunchEnv, createWorkerChildEnv, openRotatingLog, validateEndpoint, writeFile0600 } from './core/vault-io'
+import { createRelaunchEnv, createWorkerChildEnv, openRotatingLog, requiresApiKey, validateEndpoint, writeFile0600 } from './core/vault-io'
 
 const SECRET_SLOT = 'engineApiKey'
 const BACKUP_DIR_KEY = 'backupDir'
@@ -50,7 +50,7 @@ const DEFAULT_PREFS: FlowPreferences = {
   layoutMode: 'workbench',
   ttsEngine: 'system',
   indexTtsEndpoint: 'http://127.0.0.1:7862',
-  indexTtsModel: 'models/mlx-IndexTTS-2.5-8bit',
+  indexTtsModel: process.platform === 'win32' ? 'IndexTTS-2.5' : 'models/mlx-IndexTTS-2.5-8bit',
   indexTtsRefDir: ''
 }
 
@@ -307,8 +307,8 @@ async function captureSnapshot(orca: OrcaWorkerApi): Promise<FlowSnapshot> {
     debugPortOpen,
     debugPort: DEBUG_PORT,
     hasKey,
-    needsKey: meta.needsKey,
-    ready: !meta.needsKey || hasKey,
+    needsKey: requiresApiKey(prefs.engine, prefs.endpoint),
+    ready: !requiresApiKey(prefs.engine, prefs.endpoint) || hasKey,
     ollamaOnline,
     prefs,
     digest: buildSecurityDigest(),
@@ -403,6 +403,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('pc.savePrefs', ({ prefs, apiKey }) => commit(async () => {
     lastError = null
     const clean = sanitizePrefs(prefs)
+    if (clean.engine === 'ollama' && /\/v1\/?$/.test(clean.endpoint) && !requiresApiKey('openai', clean.endpoint)) {
+      clean.engine = 'openai'
+    }
     try {
       clean.endpoint = validateEndpoint(clean.endpoint, clean.engine, findEngine(clean.engine).defaultEndpoint)
     } catch (err) {
@@ -433,7 +436,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await syncPrefsDisk(orca)
     const prefs = await readPrefs(orca)
     const key = await readApiKey(orca)
-    if (findEngine(prefs.engine).needsKey && !key) {
+    if (requiresApiKey(prefs.engine, prefs.endpoint) && !key) {
       return { ok: false, error: '当前引擎需要 API Key，请先配置或切回本地 Ollama' }
     }
     return runTranslatorCli<ProbeOutcome>('--probe', { key })
@@ -454,7 +457,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await syncPrefsDisk(orca)
     const prefs = await readPrefs(orca)
     const key = await readApiKey(orca)
-    if (findEngine(prefs.engine).needsKey && !key) {
+    if (requiresApiKey(prefs.engine, prefs.endpoint) && !key) {
       return { ok: false, error: '当前引擎需要 API Key，请先配置或切回本地 Ollama' }
     }
     const safeDir: TranslationDirection = VALID_DIRECTIONS.includes(dir) ? dir : 'zh2en'
@@ -552,14 +555,32 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.panels.post('pc.updated', await captureSnapshot(orca))
     return res
   })
+  let speechRequest = 0
   orca.panels.handle('pc.speak', async (input) => {
     const prefs = await readPrefs(orca)
     const { catalog } = await fetchVoices(orca)
-    return startLocalSpeech(input?.text ?? '', prefs, catalog, input)
+    const sequence = ++speechRequest
+    const result = startLocalSpeech(input?.text ?? '', prefs, catalog, input)
+    if (prefs.ttsEngine !== 'indextts') return result
+    orca.panels.post('pc.speechState', { state: 'synthesizing' })
+    void result.then((outcome) => {
+      if (sequence !== speechRequest) return
+      orca.panels.post('pc.speechState', outcome.ok
+        ? { state: 'playing', ...(outcome.fallbackReason ? { fallbackReason: outcome.fallbackReason } : {}) }
+        : { state: 'error', error: outcome.error || '朗读失败' })
+    }).catch((error) => {
+      if (sequence === speechRequest) orca.panels.post('pc.speechState', { state: 'error', error: String(error?.message || error) })
+    })
+    return { ok: true, engine: 'indextts', pending: true }
   })
   orca.panels.handle('pc.ttsProbe', (input) => probeLocalIndexTts(input?.endpoint))
   orca.panels.handle('pc.voicePacks', async () => ({ ok: true, packs: await fetchLocalVoicePacks() }))
-  orca.panels.handle('pc.haltSpeech', () => haltLocalSpeech())
+  orca.panels.handle('pc.haltSpeech', () => {
+    speechRequest++
+    const result = haltLocalSpeech()
+    orca.panels.post('pc.speechState', { state: 'stopped' })
+    return result
+  })
   orca.panels.handle('pc.voices', () => fetchVoices(orca))
   orca.panels.handle('pc.restartBridge', commit(async () => {
     lastError = null

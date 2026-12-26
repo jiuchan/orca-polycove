@@ -150,6 +150,7 @@ test('live Ollama translates zh2en, zh2es, and zh2ja with [[#0]] preserved', asy
     t.skip('Ollama 未运行')
     return
   }
+  if (!models.length) { t.skip('Ollama 未安装模型'); return }
   const model = models[0].name
   const prefs = { engine: 'ollama', endpoint: 'http://127.0.0.1:11434', model, timeoutSec: 60, incognito: true }
   const en = await translator.runTranslation(prefs, '', 'zh2en', ['请检查 `src/background.ts` 不要改 [[#0]]'])

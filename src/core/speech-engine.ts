@@ -5,14 +5,14 @@ import type { FlowPreferences, SpeechLanguage, SpeechOutcome, TargetLanguage, Vo
 import { PATHS } from './runtime-paths'
 
 type IndexTtsModule = {
-  probeIndexTts: (endpoint?: string) => Promise<{ ok: boolean; model?: string; languages?: string[]; error?: string }>
+  ensureIndexTtsService: (endpoint?: string) => Promise<{ ok: boolean; model?: string; languages?: string[]; error?: string }>
   listVoicePacks: () => { label: string; dir: string; langs: string[] }[]
   purgeTtsCache: () => number
   playIndexTtsSpeech: (args: {
     text: string
     lang: string
     wpm: number
-    tts: { endpoint?: string; model?: string; refDir?: string; incognito?: boolean }
+    tts: { endpoint?: string; model?: string; refDir?: string; incognito?: boolean; signal?: AbortSignal }
     onChild: (next: ReturnType<typeof spawn> | null, prev: ReturnType<typeof spawn>) => void
   }) => Promise<SpeechOutcome>
 }
@@ -26,7 +26,7 @@ function loadIndexTts(): Promise<IndexTtsModule> {
 export async function probeLocalIndexTts(endpoint?: string) {
   try {
     const mod = await loadIndexTts()
-    return await mod.probeIndexTts(endpoint)
+    return await mod.ensureIndexTtsService(endpoint)
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
@@ -61,6 +61,7 @@ export const FALLBACK_VOICE_CATALOG: VoiceCatalog = {
 
 let liveProc: ReturnType<typeof spawn> | null = null
 let speechSeq = 0
+let speechController: AbortController | null = null
 
 export function cleanTextForSpeech(raw: string): string {
   return String(raw ?? '')
@@ -82,6 +83,8 @@ function guessLanguage(text: string, hint: TargetLanguage): TargetLanguage {
 
 export function haltLocalSpeech(): { ok: boolean } {
   speechSeq++
+  speechController?.abort()
+  speechController = null
   if (!liveProc) return { ok: true }
   const proc = liveProc
   liveProc = null
@@ -98,6 +101,8 @@ export async function startLocalSpeech(
   const cleaned = cleanTextForSpeech(text)
   if (!cleaned) return { ok: false, error: '没有可朗读的文本' }
   haltLocalSpeech()
+  speechController = new AbortController()
+  const signal = speechController.signal
   const mySeq = speechSeq
   const resolvedLang = opts?.lang ?? guessLanguage(cleaned, prefs.targetLang)
   const defaultVoice = resolvedLang === 'zh' ? 'Tingting' : resolvedLang === 'es' ? prefs.voiceEs : resolvedLang === 'ja' ? prefs.voiceJa : prefs.voiceEn
@@ -119,7 +124,8 @@ export async function startLocalSpeech(
           endpoint: prefs.indexTtsEndpoint,
           model: prefs.indexTtsModel,
           refDir: prefs.indexTtsRefDir,
-          incognito: prefs.incognito
+          incognito: prefs.incognito,
+          signal
         },
         onChild: (next, prev) => {
           if (next) {

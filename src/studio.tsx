@@ -45,6 +45,7 @@ import {
   type UiLayoutMode,
   type VoiceCatalog
 } from './contracts'
+import { startPanelRefresh } from './core/panel-refresh.mjs'
 
 const snapshot = atom<FlowSnapshot | null>(null)
 const busy = atom(false)
@@ -87,6 +88,7 @@ const driveWorking = atom<'list' | 'upload' | null>(null)
 const driveNote = atom<{ tone: 'success' | 'danger'; text: string } | null>(null)
 const confirmWipe = atom(false)
 const speechError = atom<string | null>(null)
+const speechNotice = atom<string | null>(null)
 const cardIndex = atom(0)
 const revealMeaning = atom(false)
 
@@ -222,18 +224,32 @@ async function reloadVoices(): Promise<void> {
 
 export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(plugin.on('pc.updated', (snap) => set(snapshot, snap)))
-  void plugin.request('pc.snapshot').then((snap) => {
-    set(snapshot, snap)
-    hydratePrefs(snap)
-    if (snap.prefs.engine === 'ollama' && snap.ollamaOnline) void scanModels(true)
-  }).catch(() => undefined)
+  ctx.subscriptions.push(plugin.on('pc.speechState', (event) => {
+    if (event.state === 'error') { set(speechError, event.error || '朗读失败'); set(speechNotice, null) }
+    else if (event.state === 'synthesizing') { set(speechError, null); set(speechNotice, 'IndexTTS 正在合成，首次加载可能需要几分钟；可随时停止。') }
+    else if (event.state === 'playing') {
+      set(speechNotice, '已开始朗读')
+      if (event.fallbackReason && !/极短词|文本较长/.test(event.fallbackReason)) set(speechError, `IndexTTS 已回退系统语音：${event.fallbackReason}`)
+    } else { set(speechNotice, null) }
+  }))
+  let hydrated = false
+  ctx.subscriptions.push(startPanelRefresh({
+    signal: ctx.signal,
+    isVisible: () => read(ctx.visible),
+    isBusy: () => read(busy),
+    request: (signal: AbortSignal) => plugin.request('pc.snapshot', undefined, { signal, timeoutMs: 10000 }),
+    apply: (snap: FlowSnapshot) => {
+      set(snapshot, snap)
+      if (!hydrated) {
+        hydrated = true
+        hydratePrefs(snap)
+        if (snap.prefs.engine === 'ollama' && snap.ollamaOnline) void scanModels(true)
+      }
+    }
+  }))
   void reloadPhrases('', 'all')
   void reloadVoices()
-  const poll = setInterval(() => {
-    if (!read(busy)) void plugin.request('pc.snapshot').then((snap) => set(snapshot, snap)).catch(() => undefined)
-  }, 6000)
   ctx.subscriptions.push({ dispose: () => {
-    clearInterval(poll)
     clearTimeout(copyTimer)
   } })
 }
@@ -284,14 +300,16 @@ function selectEngine(nextId: string): void {
 }
 
 async function scanModels(silent = false): Promise<void> {
-  if (!silent) set(engineNotice, { tone: 'neutral', text: '正在扫描本机 Ollama 模型…' })
+  if (!silent) set(engineNotice, { tone: 'neutral', text: '正在扫描本机模型…' })
   try {
     const url = read(endpoint).trim()
     const res = await plugin.request('pc.ollamaModels', { endpoint: url })
     if (read(engine) !== 'ollama' || url !== read(endpoint).trim()) return
     if (res.ok) {
+      const compatible = /\/v1\/?$/.test(url)
+      if (compatible) set(engine, 'openai')
       set(localModels, res.models)
-      if (!silent) set(engineNotice, { tone: 'success', text: `已发现 ${res.models.length} 个可用模型` })
+      if (!silent) set(engineNotice, { tone: 'success', text: `已发现 ${res.models.length} 个可用模型${compatible ? '，已识别为 OpenAI 兼容接口，请保存设置' : ''}` })
       if (res.models.length && !res.models.some((m) => m.name === read(model))) set(model, res.models[0].name)
     } else if (!silent) {
       set(engineNotice, { tone: 'danger', text: `扫描失败：${res.error ?? '无法连接 Ollama'}` })
@@ -459,6 +477,7 @@ async function speak(text: string, lang: SpeechLanguage, slow = false): Promise<
       slow
     }, { timeoutMs: 65000 })
     if (!res.ok) set(speechError, res.error ?? '朗读失败')
+    else if (res.pending) set(speechNotice, 'IndexTTS 正在合成，首次加载可能需要几分钟；可随时停止。')
     else if (res.fallback && res.fallbackReason && !/极短词|文本较长/.test(res.fallbackReason)) {
       set(speechError, `IndexTTS 已回退系统语音：${res.fallbackReason}`)
     }
@@ -469,6 +488,7 @@ async function speak(text: string, lang: SpeechLanguage, slow = false): Promise<
 
 async function haltAudio(): Promise<void> {
   set(speechError, null)
+  set(speechNotice, null)
   await plugin.request('pc.haltSpeech').catch(() => undefined)
 }
 
@@ -1610,6 +1630,7 @@ export default function Studio() {
     <Stack gap={mode === 'compact' ? 'sm' : 'md'}>
       {LayoutHeader()}
       {error ? <Callout tone="danger">{error}</Callout> : null}
+      {read(speechNotice) ? <Callout>{read(speechNotice)}</Callout> : null}
       {mode === 'workbench' ? Workbench() : mode === 'review' ? Review() : (
         <Stack gap="sm">
           {TranslatorSection(true)}

@@ -238,6 +238,7 @@ export type PhraseExportResult = {
 
 export type SpeechOutcome = {
   ok: boolean
+  pending?: boolean
   error?: string
   engine?: TtsEngineId
   cached?: boolean
@@ -295,5 +296,6 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     'pc.updated': FlowSnapshot
+    'pc.speechState': { state: 'synthesizing' | 'playing' | 'stopped' | 'error'; error?: string; fallbackReason?: string }
   }
 }

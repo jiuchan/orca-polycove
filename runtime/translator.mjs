@@ -102,7 +102,11 @@ const memOrigins = new Map()
 const sha256 = (value) => createHash('sha256').update(String(value)).digest('hex')
 const validDirs = new Set(Object.keys(DIRECTION_SYSTEM))
 
-export function engineRequiresKey(engine) {
+export function engineRequiresKey(engine, endpoint = '') {
+  try {
+    const url = new URL(endpoint)
+    if (engine === 'openai' && url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(url.hostname) && !url.username && !url.password) return false
+  } catch {}
   return ENGINE_PRESETS[engine]?.needsKey !== false
 }
 
@@ -305,6 +309,12 @@ async function invokeAnthropic(prefs, apiKey, sysPrompt, userPayload, timeoutMs)
 
 export async function probeOllamaModels(endpointRaw = ENGINE_PRESETS.ollama.endpoint) {
   const base = assertSafeEndpoint(endpointRaw || ENGINE_PRESETS.ollama.endpoint, 'ollama')
+  if (/\/v1$/.test(new URL(base).pathname)) {
+    const data = await fetchJsonStrict(`${base}/models`, { method: 'GET' }, 4000)
+    return (Array.isArray(data?.data) ? data.data : [])
+      .filter((entry) => entry && typeof entry.id === 'string')
+      .map((entry) => ({ name: entry.id, sizeMb: 0, params: '', quant: '', thinking: false }))
+  }
   const data = await fetchJsonStrict(`${base}/api/tags`, { method: 'GET' }, 4000)
   const raw = Array.isArray(data?.models) ? data.models : []
   const list = raw
@@ -457,7 +467,7 @@ export async function runTranslation(rawPrefs, apiKey, direction, segments) {
     }
   }
 
-  if (engineRequiresKey(prefs.engine) && !apiKey) {
+  if (engineRequiresKey(prefs.engine, prefs.endpoint) && !apiKey) {
     throw new Error('未配置 API Key：请在 PolyCove 中填写或切换到免 Key 的本地 Ollama')
   }
 
@@ -615,7 +625,7 @@ export async function dispatchBridgeRpc(msg, apiKey) {
       return haltSpeech()
     case 'pc:state': {
       const prefs = loadPrefs()
-      const needsKey = engineRequiresKey(prefs.engine)
+      const needsKey = engineRequiresKey(prefs.engine, prefs.endpoint)
       return {
         ok: true,
         engine: prefs.engine,

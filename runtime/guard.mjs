@@ -83,7 +83,7 @@ export function assertSafeEndpoint(rawUrl, engineId) {
   }
   if (parsed.username || parsed.password) throw new Error('接口地址不允许包含用户名或密码')
   if (parsed.search || parsed.hash) throw new Error('接口地址不允许包含查询参数或锚点')
-  if (engineId === 'ollama') {
+  if (engineId === 'ollama' || (engineId === 'openai' && parsed.protocol === 'http:' && isLocalLoopback(parsed.hostname))) {
     if (parsed.protocol === 'http:' && !isLocalLoopback(parsed.hostname)) {
       throw new Error('Ollama 明文 HTTP 仅允许本机回环地址（127.0.0.1 / localhost / ::1）')
     }

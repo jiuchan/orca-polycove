@@ -1,3 +1,8 @@
 node_modules/
 .orca/
 .DS_Store
+
+__pycache__/
+*.pyc
+*.log
+*service.local.json

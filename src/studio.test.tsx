@@ -3,6 +3,26 @@ import { assert, mockHost, mount, test } from 'orca/testing'
 import type { FlowSnapshot } from './contracts'
 import * as studio from './studio'
 
+test('long IndexTTS jobs show progress and remain stoppable without a pending panel request', async () => {
+  let stopped = false
+  const view = await mount(studio, { host: mockHost({ requests: {
+    ...defaultRequests,
+    'pc.speak': () => ({ ok: true, engine: 'indextts', pending: true }),
+    'pc.haltSpeech': () => { stopped = true; return { ok: true } }
+  } }) })
+  try {
+    await view.type({ label: '原文' }, '这是后台语音合成测试。')
+    await view.press({ text: '朗读中文' })
+    assert.ok(view.find({ text: /IndexTTS 正在合成/ }))
+    await view.post('pc.speechState', { state: 'playing' })
+    assert.ok(view.find({ text: '已开始朗读' }))
+    await view.press({ label: '停止朗读' })
+    assert.equal(stopped, true)
+    assert.equal(view.find({ text: '已开始朗读' }), null)
+    assert.deepEqual(view.errors, [])
+  } finally { await view.unmount() }
+})
+
 const sampleSnap: FlowSnapshot = {
   overlayEnabled: false,
   bridgeRunning: false,

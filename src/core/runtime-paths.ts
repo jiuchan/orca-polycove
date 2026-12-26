@@ -42,6 +42,14 @@ export function resolveHostAppBinary(): string {
 }
 
 export function resolveNodeRuntimeBinary(): string {
+  if (IS_WIN) {
+    for (const entry of (process.env.PATH || '').split(';')) {
+      const folder = entry.trim().replace(/^"|"$/g, '')
+      if (!folder) continue
+      const node = join(folder, 'node.exe')
+      if (existsSync(node)) return node
+    }
+  }
   const exe = process.execPath
   if (process.platform === 'darwin') {
     const marker = exe.indexOf('.app/Contents/')
@@ -54,7 +62,7 @@ export function resolveNodeRuntimeBinary(): string {
     }
   }
   if (IS_WIN && /\\resources\\bin\\orca(?:\.cmd|\.bat|\.exe)?$/i.test(exe)) {
-    const appMain = join(dirname(exe), '..', '..', '..', 'Orca.exe')
+    const appMain = join(dirname(exe), '..', '..', 'Orca.exe')
     if (existsSync(appMain)) return appMain
   }
   return exe
