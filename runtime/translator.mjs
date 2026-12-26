@@ -39,6 +39,7 @@ export const ORIGIN_MAP_FILE = join(STORE_ROOT, 'origin-map.json')
 export const CHATS_FILE = join(STORE_ROOT, 'enabled-chats.json')
 
 const MAX_BATCH = 120
+const TRANSLATE_CHUNK_SIZE = 6
 const MAX_SEGMENT_LEN = 12000
 const MAX_PAYLOAD_LEN = 60000
 const MAX_ORIGIN_ROWS = 3000
@@ -391,6 +392,42 @@ function checkBatchLimits(segments) {
   if (total > MAX_PAYLOAD_LEN) throw new Error(`总字符数超出上限（${MAX_PAYLOAD_LEN}）`)
 }
 
+async function invokeModel(prefs, endpoint, apiKey, sysPrompt, userPayload, timeoutMs) {
+  if (prefs.engine === 'ollama') {
+    return invokeOllama({ ...prefs, endpoint }, sysPrompt, userPayload, timeoutMs)
+  }
+  if (prefs.engine === 'anthropic') {
+    return invokeAnthropic({ ...prefs, endpoint }, apiKey, sysPrompt, userPayload, timeoutMs)
+  }
+  return invokeOpenAiCompatible({ ...prefs, endpoint }, apiKey, sysPrompt, userPayload, timeoutMs)
+}
+
+function isRetryableAlignmentError(err) {
+  const msg = String(err?.message || err)
+  return msg.includes('返回条数不匹配') || msg.includes('[[#n]]') || msg.includes('未返回有效 JSON')
+}
+
+export async function translateWithSplit(callModel, segments) {
+  if (!segments.length) return []
+  const userPayload = JSON.stringify({ inputs: segments })
+  try {
+    const rawOutput = await callModel(userPayload)
+    const results = extractResultsArray(rawOutput, segments.length)
+    for (let i = 0; i < segments.length; i++) {
+      if (!verifyTokenParity(segments[i], results[i])) {
+        throw new Error(`第 ${i + 1} 段丢失或篡改了 [[#n]] 占位符，已拒绝覆盖原文`)
+      }
+    }
+    return results
+  } catch (err) {
+    if (segments.length <= 1 || !isRetryableAlignmentError(err)) throw err
+    const mid = Math.ceil(segments.length / 2)
+    const left = await translateWithSplit(callModel, segments.slice(0, mid))
+    const right = await translateWithSplit(callModel, segments.slice(mid))
+    return [...left, ...right]
+  }
+}
+
 export async function runTranslation(rawPrefs, apiKey, direction, segments) {
   const prefs = normalizePrefs(rawPrefs)
   if (!validDirs.has(direction)) throw new Error(`不支持的翻译方向：${direction}`)
@@ -425,23 +462,15 @@ export async function runTranslation(rawPrefs, apiKey, direction, segments) {
   }
 
   const sysPrompt = `${DIRECTION_SYSTEM[direction]}\n${FORMAT_CONTRACT}`
-  const userPayload = JSON.stringify({ inputs: segments })
   const timeoutMs = prefs.timeoutSec * 1000
+  const callModel = (payload) => invokeModel(prefs, normalizedEndpoint, apiKey, sysPrompt, payload, timeoutMs)
 
-  let rawOutput
-  if (prefs.engine === 'ollama') {
-    rawOutput = await invokeOllama({ ...prefs, endpoint: normalizedEndpoint }, sysPrompt, userPayload, timeoutMs)
-  } else if (prefs.engine === 'anthropic') {
-    rawOutput = await invokeAnthropic({ ...prefs, endpoint: normalizedEndpoint }, apiKey, sysPrompt, userPayload, timeoutMs)
-  } else {
-    rawOutput = await invokeOpenAiCompatible({ ...prefs, endpoint: normalizedEndpoint }, apiKey, sysPrompt, userPayload, timeoutMs)
-  }
-
-  const results = extractResultsArray(rawOutput, segments.length)
-  for (let i = 0; i < segments.length; i++) {
-    if (!verifyTokenParity(segments[i], results[i])) {
-      throw new Error(`第 ${i + 1} 段丢失或篡改了 [[#n]] 占位符，已拒绝覆盖原文`)
-    }
+  // 长回复（如带表格的 20 段消息）自动按小批次翻译，并在条数不匹配时自动折半重试
+  const results = []
+  for (let i = 0; i < segments.length; i += TRANSLATE_CHUNK_SIZE) {
+    const chunk = segments.slice(i, i + TRANSLATE_CHUNK_SIZE)
+    const translatedChunk = await translateWithSplit(callModel, chunk)
+    results.push(...translatedChunk)
   }
 
   cacheInMemory(hash, results)

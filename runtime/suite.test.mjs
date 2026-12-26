@@ -274,3 +274,16 @@ test('IndexTTS endpoint guard blocks non-loopback HTTP and resolves reference au
   assert.equal(indextts.isTooShortForIndexTts('How are you?', 'en'), false)
   assert.equal(indextts.isTooShortForIndexTts('你好', 'zh'), true)
 })
+
+test('translateWithSplit automatically bisects batches when model returns mismatched item count', async () => {
+  let calls = 0
+  const results = await translator.translateWithSplit(async (payload) => {
+    calls++
+    const { inputs } = JSON.parse(payload)
+    // 模拟 4 段合并返回 3 条（条数不匹配），折半为 2+2 后正常返回
+    if (inputs.length >= 4) return JSON.stringify({ results: inputs.slice(0, 3) })
+    return JSON.stringify({ results: inputs.map((s) => `ZH:${s}`) })
+  }, ['a', 'b', 'c', 'd'])
+  assert.deepEqual(results, ['ZH:a', 'ZH:b', 'ZH:c', 'ZH:d'])
+  assert.equal(calls, 3)
+})
