@@ -57,9 +57,12 @@
     const latinCount = (sample.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g) || []).length
     const hanCount = (sample.match(HAN_ALL) || []).length
     if (kanaCount >= 2) return 'ja'
-    if (hanCount >= 4 && hanCount >= latinCount * 0.1) return 'zh'
-    if (latinCount >= 6 && (SPANISH_MARK.test(sample) || (targetLang === 'es' && latinCount >= 8))) return 'es'
-    return latinCount >= 12 ? 'en' : null
+    if (hanCount >= 2 && hanCount >= latinCount * 0.1) return 'zh'
+    if (latinCount >= 2 && (SPANISH_MARK.test(sample) || (targetLang === 'es' && latinCount >= 4))) return 'es'
+    if (latinCount >= 2) return 'en'
+    if (hanCount >= 1) return 'zh'
+    if (kanaCount >= 1) return 'ja'
+    return null
   }
 
   const shouldInterceptInput = (text) => {
