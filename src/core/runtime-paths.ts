@@ -29,8 +29,15 @@ export const PATHS = {
   overlayScript: join(ROOT_DIR, 'browser', 'overlay.js')
 }
 
-export function resolveHostAppBinary(): string {
-  const exe = process.execPath
+export function resolveHostAppBinary(exe = process.execPath): string {
+  if (IS_WIN && /\\resources\\runtime\\bun-aot\\orca-runtime\.exe$/i.test(exe)) {
+    const desktop = join(dirname(exe), '..', '..', '..', 'Orca.exe')
+    if (existsSync(desktop)) return desktop
+  }
+  if (IS_WIN && /\\resources\\bin\\orca(?:\.cmd|\.bat|\.exe)?$/i.test(exe)) {
+    const desktop = join(dirname(exe), '..', '..', 'Orca.exe')
+    if (existsSync(desktop)) return desktop
+  }
   if (process.platform === 'darwin') {
     const marker = exe.indexOf('.app/Contents/')
     if (marker >= 0) {
