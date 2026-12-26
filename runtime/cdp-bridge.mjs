@@ -2,7 +2,6 @@
 // - API Key 仅通过 stdin 一次性 JSON 传入内存，绝不进环境变量或磁盘
 // - 仅挂载 file://、app://、orca:// 主界面，严禁注入 http://localhost 或外部网页
 // - 闭包私有随机会话令牌 + window 仅存不可逆短哈希，恒定时间验签与速率限制
-import { execFile } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +11,6 @@ import {
   ensurePrivateDir,
   isLoopbackWs,
   isOrcaShellUrl,
-  matchesBridgeProcess,
   quoteForEval,
   readStdinPayload,
   writePrivateFile
@@ -36,26 +34,6 @@ const CALLBACK_NAME = '__pcResolve'
 const SYNC_INTERVAL_MS = 5000
 
 const writeLog = (...parts) => console.log(`[pc-bridge] ${new Date().toISOString()}`, ...parts)
-
-function queryCommandLine(pid) {
-  return new Promise((resolve) => {
-    if (process.platform === 'win32') {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { windowsHide: true, timeout: 3000 }, (err, out) => resolve(err ? '' : String(out)))
-    } else {
-      execFile('/bin/ps', ['-o', 'command=', '-p', String(pid)], { timeout: 3000 }, (err, out) => resolve(err ? '' : String(out)))
-    }
-  })
-}
-
-async function stopPreviousInstance() {
-  let prevPid
-  try { prevPid = JSON.parse(readFileSync(PID_PATH, 'utf8')).pid } catch { return }
-  if (!Number.isInteger(prevPid) || prevPid <= 0 || prevPid === process.pid) return
-  const cmdLine = await queryCommandLine(prevPid)
-  if (matchesBridgeProcess(cmdLine, BRIDGE_SCRIPT)) {
-    try { process.kill(prevPid, 'SIGTERM') } catch {}
-  }
-}
 
 function constantTimeMatch(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') return false
@@ -132,8 +110,11 @@ const initPayload = (await readStdinPayload(64 * 1024, 3000)) || {}
 const API_KEY = typeof initPayload.key === 'string' ? initPayload.key : ''
 
 ensurePrivateDir(STORE_ROOT)
-await stopPreviousInstance()
 writePrivateFile(PID_PATH, JSON.stringify({ pid: process.pid, port: DEBUG_PORT, script: BRIDGE_SCRIPT, at: Date.now() }))
+
+function ownsBridge() {
+  try { return JSON.parse(readFileSync(PID_PATH, 'utf8')).pid === process.pid } catch { return false }
+}
 
 function shutdown(code = 0) {
   haltSpeech()
@@ -208,7 +189,7 @@ function attachSession(target, browserWs) {
       cb(packet)
       return
     }
-    if (packet.method !== 'Runtime.bindingCalled' || packet.params?.name !== BINDING_NAME) return
+    if (packet.method !== 'Runtime.bindingCalled' || packet.params?.name !== BINDING_NAME || !ownsBridge()) return
     if (multiplexed && packet.sessionId && packet.sessionId !== attachedSid) return
     const raw = packet.params.payload
     if (typeof raw !== 'string' || raw.length > 256 * 1024) return
@@ -277,6 +258,9 @@ function attachSession(target, browserWs) {
 }
 
 async function syncOnce() {
+  // New installs/restarts replace the ownership record. An older bridge must
+  // retire, rather than repeatedly reinjecting a different session token.
+  if (!ownsBridge()) return shutdown(0)
   if (syncing) return
   syncing = true
   try {
@@ -307,6 +291,7 @@ async function syncOnce() {
       if (!session) continue
       let code
       try { code = compileOverlayBootstrap(active, session.sessionToken) } catch (err) { writeLog('读取 overlay 失败', err.message); return }
+      if (!ownsBridge()) return shutdown(0)
       const outcome = await session.evaluate(code)
       if (outcome !== null && reported.get(target.id) !== outcome && outcome !== 'unchanged') {
         writeLog(`page(${target.id.slice(0, 8)}) -> ${outcome}`)

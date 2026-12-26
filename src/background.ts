@@ -153,10 +153,15 @@ function inspectCommandLine(pid: number): Promise<string> {
 
 async function activeBridgePid(): Promise<number | null> {
   try {
-    const pid = JSON.parse(readFileSync(PATHS.pid, 'utf8')).pid
+    const record = JSON.parse(readFileSync(PATHS.pid, 'utf8'))
+    const pid = record.pid
     if (!Number.isInteger(pid) || pid <= 0) return null
+    if (record.script !== PATHS.bridgeScript) return null
     process.kill(pid, 0)
     const cmd = await inspectCommandLine(pid)
+    // A slow Windows CIM query is not evidence that a live bridge died.
+    // Keeping the existing owner prevents watchdog-created duplicate bridges.
+    if (!cmd) return pid
     return cmd.includes(PATHS.bridgeScript) || (cmd.includes('polycove') && cmd.includes('cdp-bridge.mjs')) ? pid : null
   } catch {
     return null
@@ -269,9 +274,16 @@ async function launchBridge(orca: OrcaWorkerApi): Promise<void> {
 }
 
 async function stopBridge(): Promise<void> {
+  // A check/dev worker must not clear an installed worker's ownership record.
+  try {
+    if (JSON.parse(readFileSync(PATHS.pid, 'utf8')).script !== PATHS.bridgeScript) return
+  } catch { return }
   const pid = await activeBridgePid()
   if (pid !== null) {
-    try { process.kill(pid, 'SIGTERM') } catch {}
+    const cmd = await inspectCommandLine(pid)
+    if (cmd.includes('polycove') && cmd.includes('cdp-bridge.mjs')) {
+      try { process.kill(pid, 'SIGTERM') } catch {}
+    }
   }
   try { rmSync(PATHS.pid, { force: true }) } catch {}
 }
