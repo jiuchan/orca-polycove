@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isUntranslatedProse, runTranslation } from './translator.mjs'
+import { isUntranslatedProse, runTranslation, loadPrefs } from './translator.mjs'
 import { createServer } from 'node:http'
+
+test('live local model translates the previously failing version announcement into Chinese', { skip: process.env.POLYCOVE_LIVE_TRANSLATION !== '1' }, async (t) => {
+  const prefs = loadPrefs()
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(prefs.endpoint).hostname)) return t.skip('Local endpoint required')
+  const source = ['Fixed in <seg0>1.0.7</seg0>, installed and pushed.', 'The model had returned unchanged English and cached it as Chinese. The plugin now retries that case and shows an error if it still fails.', 'Verified: clicking <seg0>ZH</seg0> on the affected output now displays Chinese.']
+  const result = await runTranslation({ ...prefs, incognito: true }, '', 'en2zh', source)
+  assert.equal(result.results.length, source.length)
+  for (const line of result.results) assert.match(line, /[\u3400-\u9fff]/)
+})
 
 test('Chinese targets detect echoed English prose without rejecting identifiers, code, or Chinese output', () => {
   const source = 'Five competing bridge processes caused the flashing.'

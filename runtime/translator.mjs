@@ -493,7 +493,7 @@ export async function runTranslation(rawPrefs, apiKey, direction, segments) {
     const translatedChunk = await translateWithSplit(callModel, chunk)
     const unchanged = chunk.map((source, index) => isUntranslatedProse(source, translatedChunk[index], direction) ? index : -1).filter(index => index >= 0)
     if (unchanged.length) {
-      const retryPrompt = `${sysPrompt}\n上次返回了未翻译的原文。请将 inputs 中的自然语言逐条翻译成简体中文，不要照抄英文/日文/西班牙文句子。仅保留代码、URL、版本号与占位符。返回相同条数的 results JSON 数组。`
+      const retryPrompt = '你是专业翻译器。将 inputs 数组的所有自然语言翻译为简体中文，不要照抄外文句子。保留 <segN> 标签以及 [[#N]] 占位符，翻译标签内的文字。仅保留代码、URL、版本号、标识符，不要把 JSON 字符串的引号当成引用日志。只返回 JSON：{"results":["译文"]}，条数和顺序与 inputs 一致。'
       const retry = payload => invokeModel(prefs, normalizedEndpoint, apiKey, retryPrompt, payload, timeoutMs)
       const corrected = await translateWithSplit(retry, unchanged.map(index => chunk[index]))
       unchanged.forEach((index, position) => {
