@@ -30,6 +30,7 @@ const DEFAULT_CATALOG = {
 
 let currentChild = null
 let cachedCatalog = null
+let speechSeq = 0
 
 export function prepareSpeechText(raw) {
   return String(raw ?? '')
@@ -119,6 +120,7 @@ export async function discoverVoices() {
 }
 
 export function haltSpeech() {
+  speechSeq++
   if (!currentChild) return { ok: true, halted: false }
   const proc = currentChild
   currentChild = null
@@ -130,6 +132,7 @@ export async function speakPhrase({ text, lang, voice, rate, speed, slow = false
   const cleaned = prepareSpeechText(text)
   if (!cleaned) return { ok: false, error: '没有可朗读的文本' }
   haltSpeech()
+  const mySeq = speechSeq
   const resolvedLang = inferSpeechLang(cleaned, lang)
   const wpm = resolveWpm({ rate, speed, slow })
   const preferred = safeVoiceId(voice, resolvedLang)
@@ -145,15 +148,21 @@ export async function speakPhrase({ text, lang, voice, rate, speed, slow = false
         wpm,
         tts,
         onChild: (next, prev) => {
-          if (next) currentChild = next
-          else if (currentChild === prev) currentChild = null
+          if (next) {
+            if (mySeq !== speechSeq) { try { next.kill('SIGTERM') } catch {}; return }
+            currentChild = next
+          } else if (currentChild === prev) {
+            currentChild = null
+          }
         }
       })
     } catch (err) {
+      if (mySeq !== speechSeq) return { ok: true, halted: true }
       usedFallback = true
       fallbackReason = String(err?.message || err).slice(0, 160)
     }
   }
+  if (mySeq !== speechSeq) return { ok: true, halted: true }
 
   let bin = ''
   let argv = []

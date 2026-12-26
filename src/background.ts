@@ -23,7 +23,7 @@ import { DEBUG_PORT, LEGACY_NOTES_FILE, NOTES_LABEL, PATHS, resolveHostAppBinary
 import { backupToDrive, driveRemotes } from './core/drive-backup'
 import { backupToFolder, detectOneDrivePaths, normalizeBackupDir } from './core/local-backup'
 import { copyText } from './core/clipboard'
-import { clearLocalTtsCache, FALLBACK_VOICE_CATALOG, haltLocalSpeech, probeLocalIndexTts, startLocalSpeech } from './core/speech-engine'
+import { clearLocalTtsCache, FALLBACK_VOICE_CATALOG, fetchLocalVoicePacks, haltLocalSpeech, probeLocalIndexTts, startLocalSpeech } from './core/speech-engine'
 import { createRelaunchEnv, createWorkerChildEnv, openRotatingLog, validateEndpoint, writeFile0600 } from './core/vault-io'
 
 const SECRET_SLOT = 'engineApiKey'
@@ -558,6 +558,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return startLocalSpeech(input?.text ?? '', prefs, catalog, input)
   })
   orca.panels.handle('pc.ttsProbe', (input) => probeLocalIndexTts(input?.endpoint))
+  orca.panels.handle('pc.voicePacks', async () => ({ ok: true, packs: await fetchLocalVoicePacks() }))
   orca.panels.handle('pc.haltSpeech', () => haltLocalSpeech())
   orca.panels.handle('pc.voices', () => fetchVoices(orca))
   orca.panels.handle('pc.restartBridge', commit(async () => {

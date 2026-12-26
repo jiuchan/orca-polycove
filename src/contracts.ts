@@ -287,6 +287,7 @@ declare module 'orca' {
     'pc.importLegacy': { output: { ok: boolean; imported: number; total?: number; error?: string } }
     'pc.speak': { input: { text: string; lang?: SpeechLanguage; voice?: string; rate?: number; speed?: number; slow?: boolean }; output: SpeechOutcome }
     'pc.ttsProbe': { input: { endpoint?: string }; output: { ok: boolean; model?: string; languages?: string[]; error?: string } }
+    'pc.voicePacks': { output: { ok: boolean; packs: { label: string; dir: string; langs: string[] }[] } }
     'pc.haltSpeech': { output: { ok: boolean } }
     'pc.voices': { output: { ok: boolean; catalog: VoiceCatalog } }
     'pc.restartBridge': { output: FlowSnapshot }

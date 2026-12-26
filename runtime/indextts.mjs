@@ -12,6 +12,14 @@ export const TTS_CACHE_DIR = join(STORE_ROOT, 'tts-cache')
 export const DEFAULT_SPEAKERS_DIR = join(STORE_ROOT, 'speakers')
 const MAX_WAV_BYTES = 25 * 1024 * 1024
 const MAX_INDEXTTS_CHARS = 450
+
+export function isTooShortForIndexTts(raw, lang) {
+  const text = String(raw || '').trim()
+  if (!text) return true
+  if (lang === 'zh' || lang === 'ja') return text.length <= 2
+  // 单个极短英/西语单词在自回归零样本模型中容易出现前置泄漏或重复幻听，走系统词典级语音更干净
+  return !/\s/.test(text) && text.replace(/[.!?。！？,;:]+$/, '').length <= 6
+}
 const MAX_TTS_CACHE_FILES = 120
 const MAX_TTS_CACHE_BYTES = 40 * 1024 * 1024
 
@@ -67,6 +75,43 @@ export function resolveReferenceAudio(refDir, lang) {
     }
   }
   return ''
+}
+
+export function listVoicePacks() {
+  const packs = []
+  const labelFor = (name) => {
+    if (name === 'speakers') return '温暖女声（默认）'
+    if (name === 'speakers-male') return '沉稳男声'
+    const suffix = name.replace(/^speakers[-_]?/i, '').trim()
+    return suffix ? `音色包 · ${suffix}` : name
+  }
+  const inspect = (name, fullDir) => {
+    try {
+      if (!existsSync(fullDir) || !statSync(fullDir).isDirectory()) return null
+      const files = readdirSync(fullDir)
+      const langs = ['en', 'es', 'ja', 'zh'].filter((lang) =>
+        files.some((f) => f === `ref_${lang}.npz` || f === `ref_${lang}.wav` || f === `${lang}.npz` || f === `${lang}.wav`)
+      )
+      if (!langs.length) return null
+      return {
+        label: labelFor(name),
+        dir: name === 'speakers' ? '' : `~/.orca/polycove/${name}`,
+        langs
+      }
+    } catch {
+      return null
+    }
+  }
+  try {
+    const names = readdirSync(STORE_ROOT)
+      .filter((name) => name === 'speakers' || name.startsWith('speakers-'))
+      .sort((a, b) => (a === 'speakers' ? -1 : b === 'speakers' ? 1 : a.localeCompare(b)))
+    for (const name of names) {
+      const pack = inspect(name, join(STORE_ROOT, name))
+      if (pack) packs.push(pack)
+    }
+  } catch {}
+  return packs
 }
 
 export async function probeIndexTts(rawEndpoint, timeoutMs = 2500) {
@@ -150,22 +195,104 @@ function writeCacheWav(targetPath, buffer) {
   }
 }
 
+function prepareIndexTtsText(raw, lang) {
+  const cleaned = String(raw || '').replace(/\s+/g, ' ').trim()
+  if (!cleaned) return ''
+  if (/[.!?。！？…]$/.test(cleaned)) return cleaned
+  return `${cleaned}${lang === 'zh' || lang === 'ja' ? '。' : '.'}`
+}
+
+function estimateMaxTokens(text, lang) {
+  const len = String(text || '').length
+  if (lang === 'zh' || lang === 'ja') return Math.min(1800, Math.max(60, Math.ceil(len * 12) + 32))
+  return Math.min(1800, Math.max(55, Math.ceil(len * 5) + 28))
+}
+
+// 仅对单词/单一短语（无句中停顿标点）裁掉异常长静音（>=0.45s）后的幻听尾音
+function trimShortPhraseHallucination(wavBuf, rawText) {
+  const text = String(rawText || '').trim()
+  if (text.length > 28 || /[,;:.!?，；：。！？\n]/.test(text.replace(/[.!?。！？]+$/, ''))) return wavBuf
+  if (wavBuf.length < 44 || wavBuf.toString('ascii', 0, 4) !== 'RIFF' || wavBuf.toString('ascii', 8, 12) !== 'WAVE') return wavBuf
+  // 查找 fmt 与 data chunk
+  let offset = 12
+  let sampleRate = 22050
+  let channels = 1
+  let bits = 16
+  let dataOffset = -1
+  let dataSize = 0
+  while (offset + 8 <= wavBuf.length) {
+    const id = wavBuf.toString('ascii', offset, offset + 4)
+    const size = wavBuf.readUInt32LE(offset + 4)
+    if (id === 'fmt ' && size >= 16 && offset + 24 <= wavBuf.length) {
+      channels = wavBuf.readUInt16LE(offset + 10)
+      sampleRate = wavBuf.readUInt32LE(offset + 12)
+      bits = wavBuf.readUInt16LE(offset + 22)
+    } else if (id === 'data') {
+      dataOffset = offset + 8
+      dataSize = Math.min(size, wavBuf.length - dataOffset)
+      break
+    }
+    offset += 8 + size + (size % 2)
+  }
+  if (dataOffset < 0 || channels !== 1 || bits !== 16 || sampleRate < 8000) return wavBuf
+  const totalSamples = Math.floor(dataSize / 2)
+  const win = Math.floor(sampleRate * 0.05) // 50ms 窗口
+  const silenceThr = 260 // 约 0.8% 满幅度
+  const minSilentWins = 6 // >= 300ms 异常停顿即截断短语后的幻听尾音
+  let sawVoice = false
+  let silentRun = 0
+  let silentStart = -1
+  for (let i = 0; i + win <= totalSamples; i += win) {
+    let sumSq = 0
+    for (let j = i; j < i + win; j++) {
+      const s = wavBuf.readInt16LE(dataOffset + j * 2)
+      sumSq += s * s
+    }
+    const rms = Math.sqrt(sumSq / win)
+    if (rms > silenceThr * 2) {
+      sawVoice = true
+      silentRun = 0
+      silentStart = -1
+    } else if (sawVoice && rms < silenceThr) {
+      if (silentStart < 0) silentStart = i
+      silentRun++
+      if (silentRun >= minSilentWins) {
+        const keepSamples = Math.min(totalSamples, silentStart + Math.floor(sampleRate * 0.12))
+        const keepBytes = keepSamples * 2
+        const out = Buffer.from(wavBuf.subarray(0, dataOffset + keepBytes))
+        out.writeUInt32LE(dataOffset + keepBytes - 8, 4)
+        out.writeUInt32LE(keepBytes, dataOffset - 4)
+        return out
+      }
+    } else if (sawVoice) {
+      silentRun = 0
+      silentStart = -1
+    }
+  }
+  return wavBuf
+}
+
 export async function synthesizeIndexTtsWav({ text, lang, endpoint, model, refDir, incognito = false, timeoutMs = 45000 }) {
   const base = validateIndexTtsEndpoint(endpoint)
   const cleanLang = ['en', 'es', 'ja', 'zh'].includes(lang) ? lang : 'en'
+  if (isTooShortForIndexTts(text, cleanLang)) {
+    throw new Error('极短词已使用系统原生语音清晰朗读')
+  }
   if (String(text || '').length > MAX_INDEXTTS_CHARS) {
     throw new Error(`文本较长（>${MAX_INDEXTTS_CHARS} 字符），已回退系统原生语音`)
   }
   const refAudio = resolveReferenceAudio(refDir, cleanLang)
   if (!refAudio) throw new Error('未找到参考音频文件（ref_*.npz / ref_*.wav）')
   const modelPath = String(model || '').trim() || DEFAULT_INDEXTTS_MODEL
+  const promptText = prepareIndexTtsText(text, cleanLang)
+  const maxTokens = estimateMaxTokens(promptText, cleanLang)
   let refStamp = ''
   try {
     const st = statSync(refAudio)
     refStamp = `${st.size}:${Math.floor(st.mtimeMs)}`
   } catch {}
   const hash = createHash('sha256')
-    .update(JSON.stringify([base, modelPath, cleanLang, refAudio, refStamp, text]))
+    .update(JSON.stringify([base, modelPath, cleanLang, refAudio, refStamp, promptText, maxTokens]))
     .digest('hex')
     .slice(0, 24)
   const cachePath = join(TTS_CACHE_DIR, `${hash}.wav`)
@@ -185,13 +312,15 @@ export async function synthesizeIndexTtsWav({ text, lang, endpoint, model, refDi
     headers: { 'content-type': 'application/json' },
     signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
-      text,
+      text: promptText,
       ref_audio: refAudio,
       output_path: remotePath,
       profile: 'v25',
       model: modelPath,
       language: cleanLang,
-      text_normalization: true
+      text_normalization: true,
+      max_tokens: maxTokens,
+      repetition_penalty: 12.0
     })
   })
   if (!genRes.ok) {
@@ -208,7 +337,7 @@ export async function synthesizeIndexTtsWav({ text, lang, endpoint, model, refDi
   if (arr.byteLength < 44 || arr.byteLength > MAX_WAV_BYTES) {
     throw new Error('合成音频大小异常')
   }
-  const buf = Buffer.from(arr)
+  const buf = trimShortPhraseHallucination(Buffer.from(arr), text)
   if (incognito) {
     const tempWav = join(tmpdir(), `pc-tts-${process.pid}-${hash}.wav`)
     writeFileSync(tempWav, buf, { mode: 0o600 })
@@ -219,9 +348,11 @@ export async function synthesizeIndexTtsWav({ text, lang, endpoint, model, refDi
 }
 
 export function spawnWavPlayer(wavPath, wpm, onExit) {
+  if (!wavPath || !isAbsolute(wavPath)) throw new Error('无效的音频文件路径')
   const rate = Math.min(2.0, Math.max(0.5, Number((wpm / 180).toFixed(2))))
   if (process.platform === 'darwin') {
-    const child = spawn('/usr/bin/afplay', ['-r', String(rate), '--', wavPath], {
+    // macOS afplay 不支持 '--'，已强制要求绝对路径防止选项注入；-q 1 开启高质量变速
+    const child = spawn('/usr/bin/afplay', ['-r', String(rate), '-q', '1', wavPath], {
       windowsHide: true,
       stdio: 'ignore',
       env: { PATH: process.env.PATH || '/usr/bin:/bin' }

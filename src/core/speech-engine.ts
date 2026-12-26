@@ -6,6 +6,7 @@ import { PATHS } from './runtime-paths'
 
 type IndexTtsModule = {
   probeIndexTts: (endpoint?: string) => Promise<{ ok: boolean; model?: string; languages?: string[]; error?: string }>
+  listVoicePacks: () => { label: string; dir: string; langs: string[] }[]
   purgeTtsCache: () => number
   playIndexTtsSpeech: (args: {
     text: string
@@ -40,6 +41,15 @@ export async function clearLocalTtsCache(): Promise<number> {
   }
 }
 
+export async function fetchLocalVoicePacks(): Promise<{ label: string; dir: string; langs: string[] }[]> {
+  try {
+    const mod = await loadIndexTts()
+    return mod.listVoicePacks()
+  } catch {
+    return []
+  }
+}
+
 const IS_WIN = process.platform === 'win32'
 const BASE_WPM = 180
 
@@ -50,6 +60,7 @@ export const FALLBACK_VOICE_CATALOG: VoiceCatalog = {
 }
 
 let liveProc: ReturnType<typeof spawn> | null = null
+let speechSeq = 0
 
 export function cleanTextForSpeech(raw: string): string {
   return String(raw ?? '')
@@ -70,6 +81,7 @@ function guessLanguage(text: string, hint: TargetLanguage): TargetLanguage {
 }
 
 export function haltLocalSpeech(): { ok: boolean } {
+  speechSeq++
   if (!liveProc) return { ok: true }
   const proc = liveProc
   liveProc = null
@@ -86,6 +98,7 @@ export async function startLocalSpeech(
   const cleaned = cleanTextForSpeech(text)
   if (!cleaned) return { ok: false, error: '没有可朗读的文本' }
   haltLocalSpeech()
+  const mySeq = speechSeq
   const resolvedLang = opts?.lang ?? guessLanguage(cleaned, prefs.targetLang)
   const defaultVoice = resolvedLang === 'zh' ? 'Tingting' : resolvedLang === 'es' ? prefs.voiceEs : resolvedLang === 'ja' ? prefs.voiceJa : prefs.voiceEn
   const factor = Number(opts?.speed)
@@ -109,15 +122,21 @@ export async function startLocalSpeech(
           incognito: prefs.incognito
         },
         onChild: (next, prev) => {
-          if (next) liveProc = next
-          else if (liveProc === prev) liveProc = null
+          if (next) {
+            if (mySeq !== speechSeq) { try { next.kill('SIGTERM') } catch {}; return }
+            liveProc = next
+          } else if (liveProc === prev) {
+            liveProc = null
+          }
         }
       })
     } catch (err) {
+      if (mySeq !== speechSeq) return { ok: true }
       usedFallback = true
       fallbackReason = String((err as Error)?.message || err).slice(0, 160)
     }
   }
+  if (mySeq !== speechSeq) return { ok: true }
 
   let cmd = ''
   let args: string[] = []

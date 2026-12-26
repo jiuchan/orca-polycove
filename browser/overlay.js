@@ -922,11 +922,18 @@
         save.disabled = incognito
       }
     })
-    button('朗读', async (e) => {
-      const res = await rpc({ action: 'pc:speak', text, lang: choice.value.split('2')[0], slow: e.shiftKey }, 65000)
-      if (!res?.ok) throw new Error(res?.error || '朗读失败')
-      note('')
-    }).title = '朗读选中文字，按住 Shift 慢读'
+    const speakBtn = button('朗读', async (e) => {
+      speakBtn.disabled = true
+      note('准备中…')
+      try {
+        const res = await rpc({ action: 'pc:speak', text, lang: choice.value.split('2')[0], slow: e.shiftKey }, 65000)
+        if (!res?.ok) throw new Error(res?.error || '朗读失败')
+        note('')
+      } finally {
+        speakBtn.disabled = false
+      }
+    })
+    speakBtn.title = '朗读选中文字，按住 Shift 慢读'
     const save = button('收录', async () => {
       if (!other.value.trim()) {
         other.hidden = false

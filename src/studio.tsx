@@ -104,6 +104,9 @@ const indexTtsRefDir = atom('')
 const ttsProbeNote = atom<{ tone: 'success' | 'danger'; text: string } | null>(null)
 const ttsSaveNote = atom<{ tone: 'success' | 'danger'; text: string } | null>(null)
 const ttsProbing = atom(false)
+const voicePacks = atom<{ label: string; dir: string; langs: string[] }[]>([])
+const voicePacksLoaded = atom(false)
+const voicePackCustom = atom(false)
 const catalog = atom<VoiceCatalog>({
   en: [{ id: 'Samantha', locale: 'en_US', lang: 'en', title: 'Samantha（美音）' }],
   es: [{ id: 'Mónica', locale: 'es_ES', lang: 'es', title: 'Mónica（西班牙）' }],
@@ -456,7 +459,7 @@ async function speak(text: string, lang: SpeechLanguage, slow = false): Promise<
       slow
     }, { timeoutMs: 65000 })
     if (!res.ok) set(speechError, res.error ?? '朗读失败')
-    else if (res.fallback && res.fallbackReason) {
+    else if (res.fallback && res.fallbackReason && !/极短词|文本较长/.test(res.fallbackReason)) {
       set(speechError, `IndexTTS 已回退系统语音：${res.fallbackReason}`)
     }
   } catch (err) {
@@ -1037,18 +1040,45 @@ async function saveTtsPrefs() {
   }
 }
 
+async function loadVoicePacks() {
+  try {
+    const res = await plugin.request('pc.voicePacks')
+    if (res.ok) {
+      set(voicePacks, res.packs)
+      set(voicePacksLoaded, true)
+    }
+  } catch {}
+}
+
 function IndexTtsSection() {
   const snap = read(snapshot)
   const isBusy = read(busy) || !snap
   const saved = snap?.prefs
   const enabled = read(ttsEngine) === 'indextts'
+  const packs = read(voicePacks)
+  const curDir = read(indexTtsRefDir).trim()
+  const matchedPack = packs.find((p) => p.dir === curDir)
+  const showCustom = read(voicePackCustom) || (!!curDir && !matchedPack)
+  const selectVal = showCustom ? '__custom__' : (matchedPack ? (matchedPack.dir || '__default__') : (curDir ? '__custom__' : '__default__'))
   const changed = !saved ||
     (read(ttsEngine) !== (saved.ttsEngine === 'indextts' ? 'indextts' : 'system')) ||
     (read(indexTtsEndpoint).trim() || 'http://127.0.0.1:7862') !== (saved.indexTtsEndpoint || 'http://127.0.0.1:7862') ||
     (read(indexTtsModel).trim() || 'models/mlx-IndexTTS-2.5-8bit') !== (saved.indexTtsModel || 'models/mlx-IndexTTS-2.5-8bit') ||
-    read(indexTtsRefDir).trim() !== (saved.indexTtsRefDir || '')
+    curDir !== (saved.indexTtsRefDir || '')
   const probeNote = read(ttsProbeNote)
   const saveNote = read(ttsSaveNote)
+  const options = packs.length
+    ? [
+        ...packs.map((p) => ({
+          value: p.dir || '__default__',
+          label: `${p.label}（${p.langs.map((l) => l.toUpperCase()).join('/')}）`
+        })),
+        { value: '__custom__', label: '自定义目录…' }
+      ]
+    : [
+        { value: '__default__', label: '温暖女声（默认）' },
+        { value: '__custom__', label: '自定义目录…' }
+      ]
   return (
     <Box border padding="sm" radius="md" background="card" gap="sm">
       <Row justify="between" align="center" gap="xs" wrap>
@@ -1064,27 +1094,55 @@ function IndexTtsSection() {
         onChange={(on) => {
           set(ttsEngine, on ? 'indextts' : 'system')
           set(ttsSaveNote, null)
+          if (on && !read(voicePacksLoaded)) void loadVoicePacks()
         }}
       />
-      <Input
-        label="服务地址"
-        value={read(indexTtsEndpoint)}
-        placeholder="http://127.0.0.1:7862"
-        onChange={(v) => { set(indexTtsEndpoint, v); set(ttsProbeNote, null); set(ttsSaveNote, null) }}
-      />
-      <Input
-        label="参考音频目录（留空自动探测）"
-        value={read(indexTtsRefDir)}
-        placeholder="~/.orca/polycove/speakers"
-        onChange={(v) => { set(indexTtsRefDir, v); set(ttsSaveNote, null) }}
-      />
-      <Input
-        label="模型路径"
-        value={read(indexTtsModel)}
-        placeholder="models/mlx-IndexTTS-2.5-8bit"
-        onChange={(v) => { set(indexTtsModel, v); set(ttsSaveNote, null) }}
-      />
-      <Text size="xs" muted>替换 speakers/ref_*.wav 可更换真人音色；未保存时仍会使用系统原生语音。</Text>
+      <Row align="end" gap="xs">
+        <Box grow minWidth={0} width={0}>
+          <Select
+            label="音色包"
+            value={selectVal}
+            disabled={isBusy}
+            options={options}
+            onChange={(val) => {
+              set(ttsSaveNote, null)
+              if (val === '__custom__') {
+                set(voicePackCustom, true)
+              } else {
+                set(voicePackCustom, false)
+                set(indexTtsRefDir, val === '__default__' ? '' : val)
+              }
+            }}
+          />
+        </Box>
+        <IconButton size="xs" variant="ghost" icon="refresh" label="刷新音色包" tooltip="重新扫描 ~/.orca/polycove/speakers*"
+          disabled={isBusy} onPress={() => void loadVoicePacks()} />
+      </Row>
+      {showCustom ? (
+        <Input
+          label="自定义参考音频目录"
+          value={read(indexTtsRefDir)}
+          placeholder="~/.orca/polycove/speakers-custom"
+          onChange={(v) => { set(indexTtsRefDir, v); set(ttsSaveNote, null) }}
+        />
+      ) : null}
+      <Collapsible title="服务连接与高级路径">
+        <Stack gap="xs">
+          <Input
+            label="服务地址"
+            value={read(indexTtsEndpoint)}
+            placeholder="http://127.0.0.1:7862"
+            onChange={(v) => { set(indexTtsEndpoint, v); set(ttsProbeNote, null); set(ttsSaveNote, null) }}
+          />
+          <Input
+            label="模型路径"
+            value={read(indexTtsModel)}
+            placeholder="models/mlx-IndexTTS-2.5-8bit"
+            onChange={(v) => { set(indexTtsModel, v); set(ttsSaveNote, null) }}
+          />
+        </Stack>
+      </Collapsible>
+      <Text size="xs" muted>在 ~/.orca/polycove/ 下新建 speakers-名称/ 放入 ref_en/es/ja/zh.wav 即可出现在下拉框中。</Text>
       <Row gap="xs" justify="between" align="center" wrap>
         <Button size="xs" variant="outline" icon="refresh" disabled={read(ttsProbing)} onPress={() => void probeIndexTtsService()}>
           {read(ttsProbing) ? '检测中…' : '检测服务'}
@@ -1501,6 +1559,7 @@ function Workbench() {
       set(confirmWipe, false)
       set(confirmRelaunch, false)
       if (v === 'notes') void reloadPhrases()
+      if (v === 'engine' && !read(voicePacksLoaded)) void loadVoicePacks()
     }}>
       <Tab value="translate" label="互译">{TranslatorSection(false)}</Tab>
       <Tab value="notes" label="学习本">{Phrasebook(false)}</Tab>
@@ -1519,7 +1578,9 @@ function SettingsDrawers() {
   return (
     <Stack gap="xs">
       <Collapsible title="引擎与模型">{EngineSection()}</Collapsible>
-      <Collapsible title="IndexTTS 2.5 语音服务">{IndexTtsSection()}</Collapsible>
+      <Collapsible title="IndexTTS 2.5 语音服务" onChange={(open) => {
+        if (open && !read(voicePacksLoaded)) void loadVoicePacks()
+      }}>{IndexTtsSection()}</Collapsible>
       <Collapsible title="原位胶囊与安全" onChange={() => set(confirmRelaunch, false)}>{SecuritySection()}</Collapsible>
     </Stack>
   )

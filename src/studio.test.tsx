@@ -481,10 +481,17 @@ test('Drive backup gives setup instructions for missing accounts and stays off i
   }
 })
 
-test('IndexTTS 2.5 service card lives in Engine / Settings and saves independently', async () => {
+test('IndexTTS 2.5 service card supports voice pack switching, custom path, and independent save', async () => {
   const saved: FlowSnapshot['prefs'][] = []
   const host = mockHost({ requests: {
     ...defaultRequests,
+    'pc.voicePacks': () => ({
+      ok: true,
+      packs: [
+        { label: '温暖女声（默认）', dir: '', langs: ['en', 'es', 'ja', 'zh'] },
+        { label: '沉稳男声', dir: '~/.orca/polycove/speakers-male', langs: ['en', 'es', 'ja', 'zh'] }
+      ]
+    }),
     'pc.ttsProbe': () => ({ ok: true, model: 'models/mlx-IndexTTS-2.5-8bit', languages: ['zh', 'en', 'ja', 'es'] }),
     'pc.savePrefs': ({ prefs }) => {
       saved.push(prefs)
@@ -496,12 +503,14 @@ test('IndexTTS 2.5 service card lives in Engine / Settings and saves independent
   assert.ok(view.find({ text: 'IndexTTS 2.5 语音服务' }))
   assert.ok(view.find({ text: '已保存' })?.disabled)
   await view.toggle({ label: '启用 IndexTTS 2.5（本机高质量，失败自动回退）' })
+  await view.select({ label: '音色包' }, '~/.orca/polycove/speakers-male')
   assert.ok(view.find({ text: '尚未保存' }))
   await view.press({ text: '检测服务' })
   assert.ok(view.find({ text: /IndexTTS 在线/ }))
   await view.press({ text: '保存语音设置' })
   assert.equal(saved.length, 1)
   assert.equal(saved[0].ttsEngine, 'indextts')
+  assert.equal(saved[0].indexTtsRefDir, '~/.orca/polycove/speakers-male')
   assert.ok(view.find({ text: /已保存并启用 IndexTTS 2\.5/ }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
