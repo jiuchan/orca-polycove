@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { synthesizeIndexTtsWav, wavWithPlaybackRate } from './indextts.mjs'
+import { synthesizeIndexTtsWav, wavWithPlaybackRate, backgroundPython } from './indextts.mjs'
 
 function wav() {
   const data = Buffer.alloc(44 + 22050 * 2)
@@ -14,6 +14,17 @@ function wav() {
   data.write('data', 36); data.writeUInt32LE(data.length - 44, 40)
   return data
 }
+
+test('Windows service startup selects the windowless interpreter when available', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-pythonw-'))
+  const python = join(dir, 'python.exe'), pythonw = join(dir, 'pythonw.exe')
+  try {
+    assert.equal(backgroundPython(python, 'win32'), python)
+    writeFileSync(pythonw, '')
+    assert.equal(backgroundPython(python, 'win32'), pythonw)
+    assert.equal(backgroundPython(python, 'linux'), python)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
 
 test('Windows playback rate changes a temporary PCM header without altering cached audio', () => {
   const original = wav()

@@ -25,6 +25,11 @@ const MAX_TTS_CACHE_FILES = 120
 const MAX_TTS_CACHE_BYTES = 40 * 1024 * 1024
 let startingService = null
 
+export function backgroundPython(executable, platform = process.platform) {
+  const windowless = String(executable).replace(/python\.exe$/i, 'pythonw.exe')
+  return platform === 'win32' && windowless !== executable && existsSync(windowless) ? windowless : executable
+}
+
 export async function ensureIndexTtsService(endpoint) {
   const base = validateIndexTtsEndpoint(endpoint)
   const current = await probeIndexTts(base)
@@ -40,7 +45,7 @@ export async function ensureIndexTtsService(endpoint) {
         if (typeof file !== 'string' || !isAbsolute(file) || !existsSync(file)) throw new Error('IndexTTS 本机启动路径无效')
       }
       await new Promise((resolve, reject) => {
-        const child = spawn(config.python, [config.launcher, localConfig], { windowsHide: true, stdio: 'ignore', timeout: 10000 })
+        const child = spawn(backgroundPython(config.python), [config.launcher, localConfig], { windowsHide: true, stdio: 'ignore', timeout: 10000 })
         child.once('error', reject)
         child.once('exit', code => code === 0 ? resolve() : reject(new Error('IndexTTS 后台服务启动失败')))
       })

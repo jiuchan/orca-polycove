@@ -9,6 +9,13 @@ import sys
 import urllib.request
 
 
+def background_python(executable):
+    # Windows venv python.exe redirects to another console executable; that
+    # child can allocate a terminal even if its outer launcher was detached.
+    windowless = Path(executable).with_name('pythonw.exe')
+    return str(windowless) if os.name == 'nt' and windowless.is_file() else executable
+
+
 def main():
     config_path = Path(sys.argv[1]).resolve()
     config = json.loads(config_path.read_text(encoding='utf8'))
@@ -23,7 +30,7 @@ def main():
         pass
     script = Path(config['script']).resolve(strict=True)
     root = Path(config['root']).resolve(strict=True)
-    command = [sys.executable, '-u', str(script), '--root', str(root), '--port', str(config.get('port', 7862)),
+    command = [background_python(sys.executable), '-u', str(script), '--root', str(root), '--port', str(config.get('port', 7862)),
                '--device', config.get('device', 'cpu')]
     if config.get('manager_root'):
         if config.get('allow_pause_9b') is not True:
@@ -37,7 +44,10 @@ def main():
         inside = wintypes.BOOL()
         if not kernel.IsProcessInJob(kernel.GetCurrentProcess(), None, ctypes.byref(inside)):
             raise ctypes.WinError(ctypes.get_last_error())
-        kwargs['creationflags'] = 0x00000008 | 0x00000200 | (0x01000000 if inside.value else 0)
+        kwargs['creationflags'] = 0x08000000 | 0x00000200 | (0x01000000 if inside.value else 0)
+        kwargs['startupinfo'] = subprocess.STARTUPINFO()
+        kwargs['startupinfo'].dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        kwargs['startupinfo'].wShowWindow = 0
     else:
         kwargs['start_new_session'] = True
     with (config_path.parent / 'polycove-http.log').open('ab') as logfile:

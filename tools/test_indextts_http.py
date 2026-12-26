@@ -14,9 +14,20 @@ import urllib.request
 import wave
 
 import indextts_http as adapter
+import launch_indextts_http as launcher
 
 
 class AdapterTests(unittest.TestCase):
+    def test_background_launcher_uses_windowless_python_on_windows(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            python = Path(folder) / 'python.exe'
+            pythonw = Path(folder) / 'pythonw.exe'
+            pythonw.touch()
+            self.assertEqual(launcher.background_python(str(python)), str(pythonw if os.name == 'nt' else python))
+            pythonw.unlink()
+            self.assertEqual(launcher.background_python(str(python)), str(python))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
