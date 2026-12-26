@@ -713,6 +713,7 @@
       } catch (err) {
         capsule.dataset.phase = 'failed'
         capsule.title = `翻译失败：${err?.message || err}（点击重试）`
+        showToast('翻译失败，请重试', 'error', 8000, err?.message || String(err))
         return
       } finally {
         record.loading = false

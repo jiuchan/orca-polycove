@@ -438,6 +438,17 @@ export async function translateWithSplit(callModel, segments) {
   }
 }
 
+export function isUntranslatedProse(source, result, direction) {
+  if (!['en2zh', 'es2zh', 'ja2zh'].includes(direction)) return false
+  const plain = text => String(text).replace(/<\/?seg\d+>/g, '').replace(/\[\[#\d+\]\]/g, '').trim()
+  const input = plain(source), output = plain(result)
+  if (/[\u3400-\u9fff]/.test(output) || input !== output) return false
+  if (/^(?:```|[>{]|(?:https?:\/\/)|[A-Za-z]:\\)|[{};=]/.test(input)) return false
+  if (direction === 'ja2zh') return (input.match(/[\u3040-\u30ff]/g) || []).length >= 3
+  const words = input.match(/[A-Za-zÀ-ÖØ-öø-ÿ]+/g) || []
+  return words.length >= 5 || (words.length >= 3 && /\b(?:the|is|are|was|click|fixed|pushed|please|competing)\b/i.test(input))
+}
+
 export async function runTranslation(rawPrefs, apiKey, direction, segments) {
   const prefs = normalizePrefs(rawPrefs)
   if (!validDirs.has(direction)) throw new Error(`不支持的翻译方向：${direction}`)
@@ -455,7 +466,7 @@ export async function runTranslation(rawPrefs, apiKey, direction, segments) {
     }
   }
 
-  const hash = sha256(JSON.stringify([direction, prefs.engine, normalizedEndpoint, prefs.model, segments]))
+  const hash = sha256(JSON.stringify(['target-prose-v2', direction, prefs.engine, normalizedEndpoint, prefs.model, segments]))
   if (memCache.has(hash)) return { results: memCache.get(hash), cached: true, model: prefs.model }
 
   const diskFile = join(CACHE_ROOT, `${hash}.json`)
@@ -480,6 +491,16 @@ export async function runTranslation(rawPrefs, apiKey, direction, segments) {
   for (let i = 0; i < segments.length; i += TRANSLATE_CHUNK_SIZE) {
     const chunk = segments.slice(i, i + TRANSLATE_CHUNK_SIZE)
     const translatedChunk = await translateWithSplit(callModel, chunk)
+    const unchanged = chunk.map((source, index) => isUntranslatedProse(source, translatedChunk[index], direction) ? index : -1).filter(index => index >= 0)
+    if (unchanged.length) {
+      const retryPrompt = `${sysPrompt}\n上次返回了未翻译的原文。请将 inputs 中的自然语言逐条翻译成简体中文，不要照抄英文/日文/西班牙文句子。仅保留代码、URL、版本号与占位符。返回相同条数的 results JSON 数组。`
+      const retry = payload => invokeModel(prefs, normalizedEndpoint, apiKey, retryPrompt, payload, timeoutMs)
+      const corrected = await translateWithSplit(retry, unchanged.map(index => chunk[index]))
+      unchanged.forEach((index, position) => {
+        if (isUntranslatedProse(chunk[index], corrected[position], direction)) throw new Error('模型仍返回未翻译的原文，请重试或更换模型')
+        translatedChunk[index] = corrected[position]
+      })
+    }
     results.push(...translatedChunk)
   }
 
