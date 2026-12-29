@@ -288,3 +288,29 @@ test('translateWithSplit automatically bisects batches when model returns mismat
   assert.deepEqual(results, ['ZH:a', 'ZH:b', 'ZH:c', 'ZH:d'])
   assert.equal(calls, 3)
 })
+
+test('overlay protects URLs, markdown links, inline code and skips pure URL lines', () => {
+  const src = readFileSync(new URL('../browser/overlay.js', import.meta.url), 'utf8')
+  const start = src.indexOf('const isBareText =')
+  const end = src.indexOf('async function interceptAndSend')
+  assert.ok(start > 0 && end > start)
+  const build = new Function('shouldInterceptInput', `${src.slice(start, end)}; return { extractDocSegments, restoreDocNodes }`)
+  const { extractDocSegments, restoreDocNodes } = build((t) => /[\u3400-\u9fff]/.test(t))
+
+  const doc1 = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '帮我看看 https://github.com/a/b?x=1&y=2，还有 [文档](https://example.com/docs).' }] }] }
+  const segs1 = extractDocSegments(doc1)
+  assert.equal(segs1.length, 1)
+  assert.equal(segs1[0].text, '帮我看看 [[#0]]，还有 [文档]([[#1]]).')
+  const restored = restoreDocNodes('Please check [[#0]], and [docs]([[#1]]).', segs1[0].kept)
+  assert.deepEqual(restored, [{ type: 'text', text: 'Please check https://github.com/a/b?x=1&y=2, and [docs](https://example.com/docs).' }])
+
+  // 纯链接（即使路径含中文）也不应被拦截翻译
+  const doc2 = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'https://example.com/中文路径' }] }] }
+  assert.equal(extractDocSegments(doc2).length, 0)
+
+  // 行内代码同样被保护
+  const doc3 = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '执行 `npm test` 检查' }] }] }
+  const segs3 = extractDocSegments(doc3)
+  assert.equal(segs3[0].text, '执行 [[#0]] 检查')
+  assert.deepEqual(restoreDocNodes('Run [[#0]] to verify', segs3[0].kept), [{ type: 'text', text: 'Run `npm test` to verify' }])
+})

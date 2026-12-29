@@ -320,6 +320,34 @@
 
   // ---- 文档段落与 [[#n]] 编解码 ----
   const isBareText = (node) => node.type === 'text' && !(node.marks && node.marks.length)
+  // 在纯文本内保护 URL、自定义 URI 与行内代码，防止小模型改写或吞掉链接
+  const PROTECTED_TEXT_REGEX = /`[^`\n]+`|(?:https?|file|conversation|orca-[a-z-]+):\/\/[^\s<>()\[\]{}"'，。！？；：、（）【】《》]+|\bwww\.[^\s<>()\[\]{}"'，。！？；：、（）【】《》]+/gi
+
+  function tokenizeProtectedText(raw, kept) {
+    let out = ''
+    let cursor = 0
+    let match
+    PROTECTED_TEXT_REGEX.lastIndex = 0
+    while ((match = PROTECTED_TEXT_REGEX.exec(raw))) {
+      let token = match[0]
+      let end = match.index + token.length
+      // 保留 URL 末尾紧跟的英文句末标点，避免被吞进链接占位符
+      if (!token.startsWith('`')) {
+        const trimmed = token.replace(/[.,;:!?]+$/, '')
+        if (trimmed) {
+          end -= (token.length - trimmed.length)
+          token = trimmed
+        }
+      }
+      out += raw.slice(cursor, match.index)
+      out += `[[#${kept.length}]]`
+      kept.push({ type: 'text', text: token })
+      cursor = end
+      PROTECTED_TEXT_REGEX.lastIndex = end
+    }
+    out += raw.slice(cursor)
+    return out
+  }
 
   function extractDocSegments(docJson) {
     const segments = []
@@ -332,10 +360,11 @@
         let text = ''
         const kept = []
         for (const child of children) {
-          if (isBareText(child)) text += child.text
+          if (isBareText(child)) text += tokenizeProtectedText(child.text, kept)
           else { text += `[[#${kept.length}]]`; kept.push(child) }
         }
-        if (shouldInterceptInput(text)) segments.push({ trail, text, kept })
+        // 只根据去掉占位符后的真实文字判断是否需要翻译，避免纯链接/纯代码被误拦截
+        if (shouldInterceptInput(text.replace(/\[\[#\d+\]\]/g, ''))) segments.push({ trail, text, kept })
         return
       }
       children.forEach((child, idx) => traverse(child, trail.concat(idx)))
@@ -350,17 +379,23 @@
     const matcher = /\[\[#(\d+)\]\]/g
     let cursor = 0
     let hit
-    const appendText = (s) => { if (s) out.push({ type: 'text', text: s }) }
+    const appendNode = (node) => {
+      if (!node) return
+      const last = out[out.length - 1]
+      if (isBareText(node) && last && isBareText(last)) last.text += node.text
+      else out.push(node)
+    }
+    const appendText = (s) => { if (s) appendNode({ type: 'text', text: s }) }
     while ((hit = matcher.exec(translated))) {
       appendText(translated.slice(cursor, hit.index))
       const idx = Number(hit[1])
       if (!kept[idx] || used.has(idx)) throw new Error('译文占位符 [[#n]] 不匹配')
       used.add(idx)
-      out.push(kept[idx])
+      appendNode({ ...kept[idx] })
       cursor = matcher.lastIndex
     }
     appendText(translated.slice(cursor))
-    if (used.size !== kept.length) throw new Error('译文遗漏了内联附件或引用')
+    if (used.size !== kept.length) throw new Error('译文遗漏了内联链接、附件或引用')
     return out
   }
 
@@ -425,6 +460,7 @@
     if (!isChatEnabled(el) || !ready || e.altKey) return
     const ed = el.editor
     if (!ed || !shouldInterceptInput(ed.getText()) || hasOpenAutocomplete(el)) return
+    if (!extractDocSegments(ed.getJSON()).length) return
     e.preventDefault()
     e.stopImmediatePropagation()
     interceptAndSend(el, { meta: e.metaKey, ctrl: e.ctrlKey })
@@ -441,6 +477,7 @@
     if (!editor?.editor || !isChatEnabled(editor)) return
     if (sending) { e.preventDefault(); e.stopImmediatePropagation(); return }
     if (!shouldInterceptInput(editor.editor.getText())) return
+    if (!extractDocSegments(editor.editor.getJSON()).length) return
     e.preventDefault()
     e.stopImmediatePropagation()
     interceptAndSend(editor, {})

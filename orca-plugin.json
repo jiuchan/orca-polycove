@@ -3,7 +3,7 @@
   "id": "polycove",
   "name": "PolyCove for Orca",
   "version": "1.0.9",
-  "description": "原创多语言对话翻译与离线学习工作台：支持中⇄英/西/日互译、本地 Ollama 与智谱/Groq 等免费 API、0.5x~2.0x 离线发音、三种可切换 UI 布局",
+  "description": "Local-first Orca translation & language-learning plugin: ZH⇄EN/ES/JA via Ollama or APIs, IndexTTS 2.5 voice cloning, URL/code-safe inline overlay, Anki CSV & OneDrive/Drive backup (macOS/Windows/Linux, 0 deps).",
   "engines": {
     "orca": ">=1.4.248"
   },
