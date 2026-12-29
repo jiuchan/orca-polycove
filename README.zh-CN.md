@@ -15,8 +15,14 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/media/workbench.png" width="380" alt="PolyCove for Orca 工作台面板截图：支持中英西日互译、倍速离线发音、原位胶囊连接状态与本机 Ollama 引擎" />
+  <img src="docs/media/demo.gif" width="320" alt="PolyCove for Orca 动画演示：依次展示工作台互译、极简折叠布局、Ollama 与 IndexTTS 2.5 音色包设置及暗色主题西语闪卡复习" />
 </p>
+
+| 工作台（互译主视图） | 极简模式（折叠抽屉） |
+| :---: | :---: |
+| <img src="docs/media/workbench.png" width="300" alt="PolyCove for Orca 工作台面板截图：支持中英西日互译、倍速离线发音、原位胶囊连接状态与本机 Ollama 引擎" /> | <img src="docs/media/compact.png" width="300" alt="PolyCove for Orca 极简模式截图：优先展示翻译框，按需展开学习本、引擎、IndexTTS 2.5 与安全设置" /> |
+| **引擎与 IndexTTS 2.5 音色包** | **复习模式（暗色主题闪卡）** |
+| <img src="docs/media/engine-tts.png" width="300" alt="PolyCove for Orca 引擎设置页截图：支持本机 Ollama 模型选择与 IndexTTS 2.5 语音克隆音色包切换" /> | <img src="docs/media/review-dark.png" width="300" alt="PolyCove for Orca 暗色主题复习模式截图：展示西班牙语闪卡自测、释义切换与倍速离线朗读" /> |
 
 ---
 

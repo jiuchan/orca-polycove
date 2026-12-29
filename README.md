@@ -15,8 +15,14 @@
 ## Screenshots
 
 <p align="center">
-  <img src="docs/media/workbench.png" width="380" alt="PolyCove for Orca Workbench panel showing Chinese to English translation, offline speech speed control, inline overlay connected badge, and local Ollama engine status" />
+  <img src="docs/media/demo.gif" width="320" alt="PolyCove for Orca animated tour cycling through Workbench translator, Compact drawer layout, local Ollama and IndexTTS 2.5 engine settings, and dark-theme Spanish flashcard review" />
 </p>
+
+| Workbench (Translator) | Compact (Collapsible Drawers) |
+| :---: | :---: |
+| <img src="docs/media/workbench.png" width="300" alt="PolyCove for Orca Workbench panel showing Chinese to English translation, offline speech speed control, inline overlay connected badge, and local Ollama engine status" /> | <img src="docs/media/compact.png" width="300" alt="PolyCove for Orca Compact layout with translator-first UI and collapsible drawers for phrasebook, models, IndexTTS 2.5, and security" /> |
+| **Engines & IndexTTS 2.5 Voice Packs** | **Review (Dark Theme Flashcards)** |
+| <img src="docs/media/engine-tts.png" width="300" alt="PolyCove for Orca Engines tab showing local Ollama model selection and IndexTTS 2.5 voice cloning service with switchable voice packs" /> | <img src="docs/media/review-dark.png" width="300" alt="PolyCove for Orca Review layout in dark mode displaying a Spanish flashcard with reveal meaning button and offline speech playback" /> |
 
 ---
 
