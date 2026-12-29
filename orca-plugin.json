@@ -1,8 +1,10 @@
 {
   "manifestVersion": 2,
   "id": "polycove",
+  "publisher": "jiuchan",
   "name": "PolyCove for Orca",
   "version": "1.0.9",
+  "license": "MIT",
   "description": "Local-first Orca translation & language-learning plugin: ZH⇄EN/ES/JA via Ollama or APIs, IndexTTS 2.5 voice cloning, URL/code-safe inline overlay, Anki CSV & OneDrive/Drive backup (macOS/Windows/Linux, 0 deps).",
   "engines": {
     "orca": ">=1.4.248"
