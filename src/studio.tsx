@@ -126,11 +126,10 @@ const keyDraft = atom('')
 const localModels = atom<OllamaModelEntry[]>([])
 const engineNotice = atom<{ tone: 'success' | 'danger' | 'neutral'; text: string } | null>(null)
 
-// 安全与注入
+// 安全与隐私
 const incognito = atom(false)
 const guardSecrets = atom(true)
 const cacheLimit = atom('500')
-const confirmRelaunch = atom(false)
 const securityNotice = atom<{ tone: 'success' | 'danger' | 'neutral'; text: string } | null>(null)
 
 const findEngine = (id: EngineId) => ENGINE_CATALOG.find((x) => x.id === id) ?? ENGINE_CATALOG[0]
@@ -275,7 +274,6 @@ async function changeLayout(next: UiLayoutMode): Promise<void> {
     void reloadPhrases()
   }
   set(confirmWipe, false)
-  set(confirmRelaunch, false)
   try {
     const updated = await withBusySnapshot(plugin.request('pc.savePrefs', { prefs: { ...snap.prefs, layoutMode: next } }))
     set(layoutMode, updated.prefs.layoutMode)
@@ -570,15 +568,6 @@ async function clearCacheNow(): Promise<void> {
   }
 }
 
-function triggerRelaunch(): void {
-  if (!read(confirmRelaunch)) {
-    set(confirmRelaunch, true)
-    return
-  }
-  set(confirmRelaunch, false)
-  void withBusySnapshot(plugin.request('pc.relaunchHost')).catch(() => undefined)
-}
-
 function phraseMeta(item: PhraseItem): string {
   const from = item.origin === 'compose' ? '对话发送' : item.origin === 'message' ? '消息译文' : '工作台'
   const d = new Date(item.updatedAt)
@@ -644,10 +633,7 @@ function EngineStatus(hint?: string | null) {
   if (!snap) return <Text size="xs" muted>正在连接引擎…</Text>
   const local = snap.prefs.engine === 'ollama'
   const online = local ? snap.ollamaOnline : snap.ready
-  const linked = snap.overlayEnabled && snap.bridgeRunning && snap.debugPortOpen
-  const offlineText = local ? '本机未连接' : '待配置'
-  const readyText = local ? '本机就绪' : '已配置'
-  const status = !online ? offlineText : linked ? '原位已连' : readyText
+  const status = !online ? (local ? '本机未连接' : '待配置') : (local ? '本机就绪' : '已配置')
   const engineName = findEngine(snap.prefs.engine).title
   return (
     <Box direction="row" align="center" gap="sm" justify="between">
@@ -1413,7 +1399,6 @@ function SecuritySection() {
   const snap = read(snapshot)
   const isBusy = read(busy) || !snap
   const notice = read(securityNotice)
-  const modKey = typeof navigator !== 'undefined' && !/Mac/i.test(navigator.platform) ? 'Alt' : 'Option'
   const saved = snap?.prefs
   const secChanged = !saved ||
     read(incognito) !== saved.incognito ||
@@ -1437,39 +1422,6 @@ function SecuritySection() {
           </Button>
         </Row>
         {notice ? <Callout tone={notice.tone === 'neutral' ? 'info' : notice.tone}>{notice.text}</Callout> : null}
-      </Box>
-      <Box border padding="sm" radius="md" background="card" gap="sm">
-        <Row justify="between" align="center" gap="xs" wrap>
-          <Heading level={3}>聊天框原位翻译</Heading>
-          <Badge tone={snap?.debugPortOpen ? 'success' : 'neutral'}>{snap?.debugPortOpen ? `端口 ${snap.debugPort} 已开` : '端口未开'}</Badge>
-        </Row>
-        <Callout tone="warning">
-          原位翻译需要开启 127.0.0.1:{snap?.debugPort ?? 9333} 调试端口（本机进程无认证即可访问）。仅用面板时保持关闭即可。
-        </Callout>
-        <Switch
-          label="启用原位胶囊"
-          checked={snap?.overlayEnabled ?? false}
-          disabled={isBusy}
-          onChange={(on) => void withBusySnapshot(plugin.request('pc.setOverlay', { enabled: on }))}
-        />
-        {snap?.overlayEnabled ? (
-          <Stack gap="xs">
-            <Row align="center" justify="between" gap="xs" wrap>
-              <Badge tone={snap.bridgeRunning ? 'success' : 'warning'}>{snap.bridgePid ? `PID ${snap.bridgePid}` : '桥接未运行'}</Badge>
-              <Button size="xs" variant="outline" disabled={isBusy} onPress={() => void withBusySnapshot(plugin.request('pc.restartBridge'))}>重启桥接</Button>
-            </Row>
-            <Text size="xs" muted>{modKey} + 回车发送原文，按住 Shift 点击「读」慢速朗读。</Text>
-          </Stack>
-        ) : null}
-        {snap && !snap.debugPortOpen ? (
-          <Row gap="xs" wrap>
-            <Button size="xs" variant="outline" tone={read(confirmRelaunch) ? 'danger' : 'neutral'} disabled={isBusy} onPress={triggerRelaunch}>
-              {read(confirmRelaunch) ? '确认重启并中断当前任务' : `重启 Orca 开启端口 ${snap.debugPort}`}
-            </Button>
-            {read(confirmRelaunch) ? <Button size="xs" variant="ghost" onPress={() => set(confirmRelaunch, false)}>取消</Button> : null}
-          </Row>
-        ) : null}
-        {snap?.lastError ? <Text size="xs" tone="danger">{snap.lastError}</Text> : null}
       </Box>
       {snap ? (
         <Collapsible title="安全摘要">
@@ -1577,7 +1529,6 @@ function Workbench() {
     <Tabs label="工作台导航" value={read(workbenchTab)} onChange={(v) => {
       set(workbenchTab, v)
       set(confirmWipe, false)
-      set(confirmRelaunch, false)
       if (v === 'notes') void reloadPhrases()
       if (v === 'engine' && !read(voicePacksLoaded)) void loadVoicePacks()
     }}>
@@ -1601,7 +1552,7 @@ function SettingsDrawers() {
       <Collapsible title="IndexTTS 2.5 语音服务" onChange={(open) => {
         if (open && !read(voicePacksLoaded)) void loadVoicePacks()
       }}>{IndexTtsSection()}</Collapsible>
-      <Collapsible title="原位胶囊与安全" onChange={() => set(confirmRelaunch, false)}>{SecuritySection()}</Collapsible>
+      <Collapsible title="隐私与安全">{SecuritySection()}</Collapsible>
     </Stack>
   )
 }
@@ -1612,7 +1563,6 @@ function Review() {
       set(reviewSubTab, v)
       set(revealMeaning, false)
       set(confirmWipe, false)
-      set(confirmRelaunch, false)
       if (v === 'list' || v === 'cards') void reloadPhrases()
     }}>
       <Tab value="cards" label="闪卡">{FlashcardView()}</Tab>

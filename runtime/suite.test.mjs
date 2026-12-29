@@ -27,15 +27,6 @@ test('endpoint guard enforces https for cloud and loopback http only for ollama'
   assert.throws(() => guard.assertSafeEndpoint('https://api.groq.com/openai/v1?x=1', 'groq'))
 })
 
-test('shell url, ws loopback, and bridge process checks are strict', () => {
-  assert.equal(guard.isOrcaShellUrl('file:///Applications/Orca.app/out/renderer/index.html'), true)
-  assert.equal(guard.isOrcaShellUrl('http://localhost:3000'), false)
-  assert.equal(guard.isLoopbackWs('ws://127.0.0.1:9333/devtools/browser/1', 9333), true)
-  assert.equal(guard.isLoopbackWs('ws://evil.host:9333/devtools/browser/1', 9333), false)
-  assert.equal(guard.matchesBridgeProcess('/Orca /x/polycove/runtime/cdp-bridge.mjs 9333', '/x/polycove/runtime/cdp-bridge.mjs'), true)
-  assert.equal(guard.matchesBridgeProcess('/usr/bin/python3 app.py', '/x/polycove/runtime/cdp-bridge.mjs'), false)
-})
-
 test('token parity and {"results":[...]} JSON extractor work cleanly', () => {
   const raw = '<think>plan</think>\n```json\n{"results":["Check [[#0]] and [[#1]]"]}\n```'
   assert.deepEqual(translator.extractResultsArray(raw, 1), ['Check [[#0]] and [[#1]]'])
@@ -161,16 +152,6 @@ test('live Ollama translates zh2en, zh2es, and zh2ja with [[#0]] preserved', asy
   assert.ok(/[\u3040-\u30ff]/.test(ja.results[0]) && ja.results[0].includes('src/background.ts'), ja.results[0])
 })
 
-test('overlay compiles cleanly, avoids dangerous DOM APIs, and has zero legacy identifiers', () => {
-  const overlaySrc = readFileSync(new URL('../browser/overlay.js', import.meta.url), 'utf8').trim().replace(/;+$/, '')
-  const bridgeSrc = readFileSync(new URL('./cdp-bridge.mjs', import.meta.url), 'utf8')
-  const factory = new Function(`return (${overlaySrc})`)
-  assert.equal(typeof factory(), 'function')
-  assert.ok(!/\binnerHTML\b|\bouterHTML\b|\beval\s*\(|\bdocument\.write\b/.test(overlaySrc))
-  assert.ok(!/orcaTranslate|otr-|otrl-|tr:translate|⟦|linguaflow|LinguaFlow/.test(overlaySrc))
-  assert.ok(!/orcaTranslate|__orcaTrLocal|ORCA_TRANSLATE_KEY|linguaflow|LinguaFlow/.test(bridgeSrc))
-})
-
 test('manual vocabulary saves support disabled auto-save, guard secrets and never inflate duplicate hits', async () => {
   phrasebook.wipePhrases()
   guard.writePrivateFile(translator.PREFS_FILE, JSON.stringify({ autoSaveNotes: false, incognito: false }))
@@ -287,30 +268,4 @@ test('translateWithSplit automatically bisects batches when model returns mismat
   }, ['a', 'b', 'c', 'd'])
   assert.deepEqual(results, ['ZH:a', 'ZH:b', 'ZH:c', 'ZH:d'])
   assert.equal(calls, 3)
-})
-
-test('overlay protects URLs, markdown links, inline code and skips pure URL lines', () => {
-  const src = readFileSync(new URL('../browser/overlay.js', import.meta.url), 'utf8')
-  const start = src.indexOf('const isBareText =')
-  const end = src.indexOf('async function interceptAndSend')
-  assert.ok(start > 0 && end > start)
-  const build = new Function('shouldInterceptInput', `${src.slice(start, end)}; return { extractDocSegments, restoreDocNodes }`)
-  const { extractDocSegments, restoreDocNodes } = build((t) => /[\u3400-\u9fff]/.test(t))
-
-  const doc1 = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '帮我看看 https://github.com/a/b?x=1&y=2，还有 [文档](https://example.com/docs).' }] }] }
-  const segs1 = extractDocSegments(doc1)
-  assert.equal(segs1.length, 1)
-  assert.equal(segs1[0].text, '帮我看看 [[#0]]，还有 [文档]([[#1]]).')
-  const restored = restoreDocNodes('Please check [[#0]], and [docs]([[#1]]).', segs1[0].kept)
-  assert.deepEqual(restored, [{ type: 'text', text: 'Please check https://github.com/a/b?x=1&y=2, and [docs](https://example.com/docs).' }])
-
-  // 纯链接（即使路径含中文）也不应被拦截翻译
-  const doc2 = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'https://example.com/中文路径' }] }] }
-  assert.equal(extractDocSegments(doc2).length, 0)
-
-  // 行内代码同样被保护
-  const doc3 = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '执行 `npm test` 检查' }] }] }
-  const segs3 = extractDocSegments(doc3)
-  assert.equal(segs3[0].text, '执行 [[#0]] 检查')
-  assert.deepEqual(restoreDocNodes('Run [[#0]] to verify', segs3[0].kept), [{ type: 'text', text: 'Run `npm test` to verify' }])
 })

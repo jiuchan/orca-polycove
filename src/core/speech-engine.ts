@@ -5,7 +5,7 @@ import type { FlowPreferences, SpeechLanguage, SpeechOutcome, TargetLanguage, Vo
 import { PATHS } from './runtime-paths'
 
 type IndexTtsModule = {
-  ensureIndexTtsService: (endpoint?: string) => Promise<{ ok: boolean; model?: string; languages?: string[]; error?: string }>
+  probeIndexTts: (endpoint?: string) => Promise<{ ok: boolean; model?: string; languages?: string[]; error?: string }>
   listVoicePacks: () => { label: string; dir: string; langs: string[] }[]
   purgeTtsCache: () => number
   playIndexTtsSpeech: (args: {
@@ -26,7 +26,7 @@ function loadIndexTts(): Promise<IndexTtsModule> {
 export async function probeLocalIndexTts(endpoint?: string) {
   try {
     const mod = await loadIndexTts()
-    return await mod.ensureIndexTtsService(endpoint)
+    return await mod.probeIndexTts(endpoint)
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }

@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 const IS_WIN = process.platform === 'win32'
 const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-export const DEBUG_PORT = 9333
 export const STORE_DIR = join(homedir(), '.orca', 'polycove')
 export const STORE_LABEL = IS_WIN ? '%USERPROFILE%\\.orca\\polycove' : '~/.orca/polycove'
 export const NOTES_LABEL = IS_WIN ? '%USERPROFILE%\\.orca\\polycove\\study-notes.md' : '~/.orca/polycove/study-notes.md'
@@ -18,34 +17,8 @@ export const PATHS = {
   cacheDir: join(STORE_DIR, 'cache'),
   origins: join(STORE_DIR, 'origin-map.json'),
   phrases: join(STORE_DIR, 'phrases.json'),
-  pid: join(STORE_DIR, 'bridge.pid'),
-  relaunchWindow: join(STORE_DIR, 'relaunch-window.json'),
-  bridgeLog: join(STORE_DIR, 'bridge.log'),
-  relaunchLog: join(STORE_DIR, 'relaunch.log'),
-  bridgeScript: join(ROOT_DIR, 'runtime', 'cdp-bridge.mjs'),
   translatorScript: join(ROOT_DIR, 'runtime', 'translator.mjs'),
-  indexTtsScript: join(ROOT_DIR, 'runtime', 'indextts.mjs'),
-  relaunchScript: join(ROOT_DIR, 'runtime', 'app-relaunch.mjs'),
-  overlayScript: join(ROOT_DIR, 'browser', 'overlay.js')
-}
-
-export function resolveHostAppBinary(exe = process.execPath): string {
-  if (IS_WIN && /\\resources\\runtime\\bun-aot\\orca-runtime\.exe$/i.test(exe)) {
-    const desktop = join(dirname(exe), '..', '..', '..', 'Orca.exe')
-    if (existsSync(desktop)) return desktop
-  }
-  if (IS_WIN && /\\resources\\bin\\orca(?:\.cmd|\.bat|\.exe)?$/i.test(exe)) {
-    const desktop = join(dirname(exe), '..', '..', 'Orca.exe')
-    if (existsSync(desktop)) return desktop
-  }
-  if (process.platform === 'darwin') {
-    const marker = exe.indexOf('.app/Contents/')
-    if (marker >= 0) {
-      const bundle = exe.slice(0, marker + 4)
-      return join(bundle, 'Contents', 'MacOS', basename(bundle, '.app'))
-    }
-  }
-  return exe
+  indexTtsScript: join(ROOT_DIR, 'runtime', 'indextts.mjs')
 }
 
 export function resolveNodeRuntimeBinary(): string {

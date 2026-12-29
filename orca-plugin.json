@@ -3,9 +3,9 @@
   "id": "polycove",
   "publisher": "jiuchan",
   "name": "PolyCove for Orca",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "license": "MIT",
-  "description": "Local-first Orca translation & language-learning plugin: ZH⇄EN/ES/JA via Ollama or APIs, IndexTTS 2.5 voice cloning, URL/code-safe inline overlay, Anki CSV & OneDrive/Drive backup (macOS/Windows/Linux, 0 deps).",
+  "description": "Local-first Orca translation & language-learning plugin: ZH⇄EN/ES/JA via Ollama or APIs, loopback IndexTTS 2.5 voice cloning, flashcards, Anki CSV & OneDrive/Drive backup (macOS/Windows/Linux, 0 deps, no debug port).",
   "engines": {
     "orca": ">=1.4.248"
   },

@@ -30,24 +30,9 @@ python tools\indextts_http.py --root D:\AI\IndexTTS --device cuda:0 --manager-ro
 
 长时间合成在后台进行，面板立即显示状态；“停止朗读”同时取消合成与播放。服务失败时会显示原因并回退系统语音。极短词和超过 450 字符的文本仍使用系统语音。
 
-## 可选：按需启动轻量接口
+## 手动启动轻量接口
 
-在 `~/.orca/polycove/indextts-service.json` 保存本机配置（不要提交此文件）：
-
-```json
-{
-  "python": "D:\\AI\\IndexTTS\\.venv\\Scripts\\python.exe",
-  "launcher": "D:\\AI\\IndexTTS\\launch_indextts_http.py",
-  "script": "D:\\AI\\IndexTTS\\indextts_http.py",
-  "root": "D:\\AI\\IndexTTS",
-  "port": 7862,
-  "device": "cpu"
-}
-```
-
-把 `tools/` 下两个对应脚本放到上面的路径。插件仅在配置的回环地址探测失败时调用本机启动器。启动器先探测已有服务，不重复启动；Windows 使用脱离调用方 Job 的后台进程，不弹出终端窗口。该接口空闲时不加载 PyTorch 或模型。
-
-需要授权的管家模式时，配置额外增加 `manager_root` 和 `allow_pause_9b: true`，并将 `device` 改成 `cuda:0`。这是持久授权，每次未命中音频缓存的合成都可能借用 GPU 并暂时中断 9B 请求。
+PolyCove 插件**不会**自动拉起任何外部 Python 进程，只连接你手动启动的本机回环 HTTP 服务（默认 `http://127.0.0.1:7862`）。你可以在需要时手动运行 `tools/indextts_http.py`（或自行执行 `tools/launch_indextts_http.py` 后台启动），并在插件的「引擎 → IndexTTS 2.5 语音服务」中点击「检测服务」确认在线。
 
 ## 测试
 

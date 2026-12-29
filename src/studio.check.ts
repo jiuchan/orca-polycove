@@ -22,12 +22,12 @@ const reviewItems: PhraseQueryResult = {
 }
 
 const emptyRequests = { 'pc.phrasesQuery': () => empty }
-const reviewStorage = { overlayEnabled: false, prefs: { layoutMode: 'review', targetLang: 'es' } }
+const reviewStorage = { prefs: { layoutMode: 'review', targetLang: 'es' } }
 
 export default defineCheck({
-  workbench: { storage: { overlayEnabled: false }, requests: emptyRequests },
+  workbench: { requests: emptyRequests },
   compact: {
-    storage: { overlayEnabled: false, prefs: { layoutMode: 'compact', targetLang: 'ja', speechRate: 225 } },
+    storage: { prefs: { layoutMode: 'compact', targetLang: 'ja', speechRate: 225 } },
     requests: emptyRequests
   },
   review: {

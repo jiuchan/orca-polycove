@@ -15,8 +15,8 @@ orca plugin dev load .
 The `runtime/` and `browser/` scripts have zero npm dependencies and can be checked directly with Node.js (22+):
 
 ```sh
-node --check runtime/guard.mjs runtime/voice.mjs runtime/phrasebook.mjs runtime/translator.mjs runtime/cdp-bridge.mjs runtime/app-relaunch.mjs browser/overlay.js
-node --test runtime/suite.test.mjs
+node --check runtime/guard.mjs runtime/voice.mjs runtime/phrasebook.mjs runtime/translator.mjs runtime/indextts.mjs
+node --test runtime/*.test.mjs
 ```
 
 ## Publishing a Release

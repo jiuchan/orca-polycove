@@ -5,7 +5,6 @@ import * as bg from './background'
 test('defaults to local Ollama, workbench layout, and secure options', async () => {
   const worker = await mountWorker(bg, { host: mockHost() })
   const snap = await worker.request('pc.snapshot')
-  assert.equal(snap.overlayEnabled, false)
   assert.equal(snap.needsKey, false)
   assert.equal(snap.ready, true)
   assert.equal(snap.prefs.engine, 'ollama')
@@ -46,7 +45,6 @@ test('rejects insecure http:// endpoint for cloud engines', async () => {
 test('clamps rate, timeout, and reads secret from encrypted slot', async () => {
   const host = mockHost({
     storage: {
-      overlayEnabled: false,
       prefs: {
         engine: 'anthropic',
         endpoint: '',

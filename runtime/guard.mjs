@@ -96,27 +96,6 @@ export function assertSafeEndpoint(rawUrl, engineId) {
   return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`
 }
 
-export function assertDebugPort(value) {
-  const port = Number(value)
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error(`端口必须在 1024–65535 之间：${value}`)
-  }
-  return port
-}
-
-export function isLoopbackWs(rawUrl, expectedPort) {
-  try {
-    const parsed = new URL(String(rawUrl || ''))
-    return parsed.protocol === 'ws:' && isLocalLoopback(parsed.hostname) && Number(parsed.port) === Number(expectedPort)
-  } catch {
-    return false
-  }
-}
-
-export function isOrcaShellUrl(url) {
-  return /^(?:file|app|orca):\/\//i.test(String(url || ''))
-}
-
 export function findCredentialTags(text) {
   const input = String(text || '')
   const matched = []
@@ -188,15 +167,4 @@ export function verifyTokenParity(source, translated) {
   if (!left.length) return true
   const right = gather(translated)
   return left.length === right.length && left.every((n, i) => n === right[i])
-}
-
-export function quoteForEval(value) {
-  return JSON.stringify(value).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
-}
-
-export function matchesBridgeProcess(cmdLine, bridgeScriptPath) {
-  const cmd = String(cmdLine || '')
-  const target = String(bridgeScriptPath || '')
-  if (!cmd || !target) return false
-  return cmd.includes(target) || (cmd.includes('polycove') && cmd.includes('cdp-bridge.mjs'))
 }

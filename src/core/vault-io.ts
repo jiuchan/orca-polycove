@@ -1,11 +1,10 @@
 // 后台安全文件与环境工具：0700/0600 原子写盘、最小 env 白名单与端点安全校验。
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { EngineId } from '../contracts'
 
 const IS_WIN = process.platform === 'win32'
-const LOG_CAP_BYTES = 2 * 1024 * 1024
 
 const MINIMAL_ENV_ALLOWLIST = [
   'PATH', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
@@ -38,29 +37,11 @@ export function writeFile0600(filePath: string, content: string): void {
   }
 }
 
-export function openRotatingLog(filePath: string, dirPath: string): number {
-  ensureDir0700(dirPath)
-  try {
-    if (statSync(filePath).size > LOG_CAP_BYTES) rmSync(filePath, { force: true })
-  } catch {}
-  return openSync(filePath, 'a', 0o600)
-}
-
 export function createWorkerChildEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1' }
   for (const key of MINIMAL_ENV_ALLOWLIST) {
     const val = process.env[key]
     if (typeof val === 'string' && val.length > 0) env[key] = val
-  }
-  return env
-}
-
-export function createRelaunchEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1' }
-  for (const [key, val] of Object.entries(process.env)) {
-    if (typeof val === 'string' && !/^(POLYCOVE|ORCA_TRANSLATE|NODE_OPTIONS$)/i.test(key)) {
-      env[key] = val
-    }
   }
   return env
 }

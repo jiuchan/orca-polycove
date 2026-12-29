@@ -8,9 +8,9 @@
 [![Zero Dependencies](https://img.shields.io/badge/npm%20dependencies-0-success.svg)](#开发与测试)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-334155.svg)](#平台兼容性)
 
-> **一句话总结（TL;DR）：** **PolyCove for Orca** 是专为 [Orca](https://github.com/stablyai/orca) 桌面端打造的多语言翻译与离线语言学习插件。默认通过本机 **Ollama** 实现 **中 ⇄ 英 / 西班牙语 / 日语** 离线互译，支持 **IndexTTS 2.5 本机零样本语音克隆**（macOS MLX 与 Windows PyTorch）与 **`0.5x ~ 2.0x`** 倍速发音，自动沉淀 Markdown / **Anki 友好 CSV** 学习笔记，完整保护 **URL、Markdown 链接、代码块与 `@文件`**，零第三方 npm 依赖，兼容 **macOS / Windows / Linux**。
+> **一句话总结（TL;DR）：** **PolyCove for Orca** 是专为 [Orca](https://github.com/stablyai/orca) 桌面端打造的多语言翻译与离线语言学习插件。严格运行在 Orca 官方侧边栏面板与 Host API 内（**无需调试端口、不重启宿主、无 CDP 注入**），默认通过本机 **Ollama** 实现 **中 ⇄ 英 / 西班牙语 / 日语** 离线互译，支持连接用户手动启动的 **IndexTTS 2.5** 本机语音服务与 **`0.5x ~ 2.0x`** 倍速发音，自动沉淀 Markdown / **Anki 友好 CSV** 学习笔记，零第三方 npm 依赖，兼容 **macOS / Windows / Linux**。
 >
-> *最后更新：2026-12-29 · 版本：`v1.0.9` · 协议：MIT*
+> *最后更新：2026-12-29 · 版本：`v1.1.0` · 协议：MIT*
 
 ## 界面预览
 
@@ -30,9 +30,9 @@
 
 如果你在 Orca 中用 AI 编程，同时希望：
 
-1. **直接输入中文，发送前自动译为地道的英语 / 西语 / 日语**，无需来回复制粘贴到网页翻译器。
-2. **在聊天消息旁一键切换 `EN | ES | JA | ZH`**，并完整保留 URL、Markdown 链接、行内代码、代码块与 `@文件` 引用。
-3. **离线练习标准发音**：支持系统原生语音与 **IndexTTS 2.5 本机音色克隆**（音色包下拉切换、极短词智能防幻听路由、本地音频缓存）。
+1. **在 Orca 侧边栏直接完成中 ⇄ 英 / 西 / 日互译**，无需开启调试端口或来回切浏览器标签。
+2. **一键换向与回译对照**，通过 `[[#n]]` 占位符校验保留代码、路径与 URL。
+3. **离线练习标准发音**：支持系统原生语音，或连接你手动启动的 **IndexTTS 2.5** 本机服务（音色包下拉切换、极短词智能防幻听路由、本地音频缓存）。
 4. **自动沉淀可复习的学习本**：同步写入 Markdown 与 Anki CSV，支持手动备份到 **OneDrive / 自定义本地目录** 或 **Google Drive（`rclone`）**。
 
 ## 核心特性
@@ -42,17 +42,12 @@
   - **极简（Compact）**：优先展示翻译区，按需展开学习本、引擎、IndexTTS 2.5 与安全设置。
   - **复习（Review）**：闪卡自测优先，支持隐藏/显示中文释义、筛选复习与多倍速发音。
 - **6 方向互译（`中 ⇄ 英 / 西 / 日`）**：默认免 Key 本地 **Ollama**，可选 7 种云端或本地免 Key OpenAI 兼容接口。
-- **长消息与表格稳定翻译**：自动分批（每批 `6` 段）翻译长回复（如 20+ 段表格），遇到条数不匹配或占位符缺失自动折半重试；输出切回中文时若模型照抄外文会自动用专用中文 prompt 重试。
-- **可选原位聊天胶囊**：
-  - 输入框胶囊显示 **`ZH→EN·本地` / `ZH→ES·本地` / `ZH→JA·本地`**（云端去掉 `·本地`），右侧内嵌 **`EN / ES / JA`** 切换（`Option/Alt + 回车` 发送原文）。
-  - 消息旁统一显示 **`EN | ES | JA | ZH`** 四语切换；用户短消息带「读」按钮，助手长输出去除整段朗读，改为更实用的**选词朗读**（自动感知当前镜像语种）。
-  - **单桥接拥有者保护（`ownsBridge()`）**：彻底避免多桥接抢占导致的胶囊闪烁。
-  - **`[[#n]]` 链接与代码保护**：发送前自动保护 `https://`、`http://`、`www.`、`file://`、`orca-*://`、`conversation://` 链接及 `` `行内代码` ``，纯链接行零延迟直接原样发送。
-- **离线发音与 IndexTTS 2.5 本机音色克隆**：
+- **长消息与表格稳定翻译**：自动分批（每批 `6` 段）翻译长文本，遇到条数不匹配或占位符缺失自动折半重试；切回中文时若模型照抄外文会自动用专用中文 prompt 重试。
+- **离线发音与 IndexTTS 2.5 本机语音克隆**：
   - 原生系统语音（macOS：`Samantha` / `Mónica` / `Kyoko` / `Tingting`，Windows：`System.Speech`，Linux：`spd-say`），支持 **`0.5x ~ 2.0x`** 倍速（`Shift` + 点击慢速）。
-  - 可选本机 **IndexTTS 2.5**（macOS MLX 8-bit / Windows PyTorch 异步适配器）：支持 `~/.orca/polycove/speakers*` 音色包下拉切换与自定义目录、`afplay -r -q 1` 高质量倍速、`120 个文件 / 40 MB` 缓存上限、参考音变更自动失效缓存、极短词自动路由系统词典级语音防幻听。
+  - 可选连接**用户手动启动**的本机 **IndexTTS 2.5** HTTP 服务（`http://127.0.0.1:7862`，macOS MLX 8-bit / Windows PyTorch 异步适配器）：支持 `~/.orca/polycove/speakers*` 音色包下拉切换与自定义目录、`afplay -r -q 1` 高质量倍速、`120 个文件 / 40 MB` 缓存上限、参考音变更自动失效缓存、极短词自动路由系统词典级语音防幻听。
 - **自动学习笔记与备份**：自动去重保存至 `~/.orca/polycove/phrases.json` 和 `study-notes.md`，支持导出 **Markdown / Anki CSV**，以及手动备份到 **OneDrive / 自定义文件夹**（免 OAuth）或 **Google Drive（`rclone`）**。
-- **默认安全加固**：零 npm 依赖、Orca 加密存储（`secrets:own`）、Key 仅经 `stdin` 传递、`0700`/`0600` 权限、无痕模式与凭证拦截。详见 [SECURITY.md](SECURITY.md)。
+- **默认安全加固**：零 npm 依赖、零调试端口与宿主重启、不从配置文件自动拉起外部进程、Orca 加密存储（`secrets:own`）、Key 仅经 `stdin` 传递、`0700`/`0600` 权限、无痕模式与凭证拦截。详见 [SECURITY.md](SECURITY.md)。
 
 ## 方案对比
 
@@ -84,21 +79,21 @@
 
 ## IndexTTS 2.5 本机语音克隆（可选）
 
-PolyCove 通过仅限回环地址的 HTTP 服务（默认 `http://127.0.0.1:7862`）接入 **IndexTTS 2.5**：
+PolyCove 仅连接**用户手动启动**的本机回环 HTTP 服务（默认 `http://127.0.0.1:7862`），不会从配置文件自动拉起任何外部 Python 进程：
 
 - **macOS（Apple Silicon）**：配合 [`vanch007/mlx-indextts2`](https://github.com/vanch007/mlx-indextts2)（`mlx-indextts-api`）运行 `models/mlx-IndexTTS-2.5-8bit`，通过 `/usr/bin/afplay -r <倍速> -q 1` 播放。
-- **Windows / PyTorch**：使用仓库内置适配器 [docs/INDEXTTS-PYTORCH.md](docs/INDEXTTS-PYTORCH.md)（`tools/indextts_http.py`），支持异步任务轮询、取消与后台拉起。
+- **Windows / PyTorch**：手动启动仓库内置适配器 [docs/INDEXTTS-PYTORCH.md](docs/INDEXTTS-PYTORCH.md)（`tools/indextts_http.py`），支持异步任务轮询与取消。
 - **音色包与自定义**：在 `~/.orca/polycove/speakers/` 或任意 `~/.orca/polycove/speakers-<名称>/` 中放入 `ref_en/es/ja/zh`（`.wav` 或 `.npz`），即可在 **引擎 / 设置 → IndexTTS 2.5 语音服务 → 音色包** 下拉切换（也支持指定自定义目录）。
 - **防短词幻听**：孤立极短词（如 `and`、`你好`）自动走系统原生语音精准朗读，短语与句子走 IndexTTS 2.5，并配合动态 `max_tokens` 与尾部静音截断。
 
 ## 平台兼容性
 
-| 平台 | 面板与翻译 | 原生语音 | IndexTTS 2.5 | 原位聊天胶囊 |
-| :--- | :---: | :---: | :---: | :---: |
-| **macOS**（Apple Silicon / Intel） | ✅ | ✅ `say` | ✅ MLX（`afplay -r -q 1`） | ✅ CDP `127.0.0.1:9333` |
-| **Windows** | ✅ | ✅ `System.Speech` | ✅ PyTorch 适配器 | ✅ 独立重启助手 |
-| **Linux** | ✅ | ✅ `spd-say` | ✅ 回环 HTTP | ✅ CDP `127.0.0.1:9333` |
-| **Orca 手机端** | 仅伴侣镜像 | — | — | ❌ 建议用 OneDrive 同步 CSV 导入 Anki |
+| 平台 | 面板与翻译 | 原生语音 | IndexTTS 2.5（用户手动启动） |
+| :--- | :---: | :---: | :---: |
+| **macOS**（Apple Silicon / Intel） | ✅ | ✅ `say` | ✅ MLX（`afplay -r -q 1`） |
+| **Windows** | ✅ | ✅ `System.Speech` | ✅ PyTorch 适配器 |
+| **Linux** | ✅ | ✅ `spd-say` | ✅ 回环 HTTP |
+| **Orca 手机端** | 仅伴侣镜像 | — | —（建议用 OneDrive 同步 CSV 导入 Anki） |
 
 ## 安装方式
 
@@ -139,12 +134,11 @@ orca plugin open local.polycove
 
 完整安全设计请查看 [SECURITY.md](SECURITY.md)。
 
+- **零调试端口、零宿主篡改**：严格运行在 Orca 标准面板与 Host API 内，不重启宿主、不开启 `--remote-debugging-port`、不做渲染层 JS 注入。
+- **不自动拉起外部程序**：IndexTTS 2.5 仅连接用户手动启动的本机回环 HTTP 服务（`http://127.0.0.1:<port>`）。
 - **Key 不落盘、不进环境变量**：存于 Orca 加密存储（`secrets:own`），仅经 `stdin` 一次性管道传给子进程。
 - **最小环境变量白名单**、**云端强制 `https://`**（仅本机回环允许 `http://`）。
-- **受限 CDP 桥接**：仅注入 `file://`、`app://`、`orca://` 主界面，闭包随机令牌恒定时间校验、单桥接拥有者校验与限流。
 - **私密本地文件**：`~/.orca/polycove/` 权限 `0700`、原子写入 `0600`，支持无痕模式、凭证过滤与 CSV 公式转义。
-
-> **调试端口说明**：面板内的互译、学习本、闪卡与朗读**无需开启调试端口**；仅启用可选的聊天框原位胶囊时，才需要以 `127.0.0.1:9333`（`--remote-debugging-port=9333`）重启 Orca。
 
 ## 常见问题（FAQ）
 
@@ -179,7 +173,7 @@ orca plugin types .
 orca plugin validate .
 orca plugin test .
 orca plugin check .
-node --check runtime/*.mjs browser/overlay.js src/core/panel-refresh.mjs
+node --check runtime/*.mjs src/core/panel-refresh.mjs
 node --test runtime/*.test.mjs
 ```
 

@@ -13,14 +13,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Syntax check runtime and overlay
+      - name: Syntax check runtime scripts
         run: |
           node --check runtime/guard.mjs
           node --check runtime/voice.mjs
           node --check runtime/phrasebook.mjs
           node --check runtime/translator.mjs
-          node --check runtime/cdp-bridge.mjs
-          node --check runtime/app-relaunch.mjs
-          node --check browser/overlay.js
+          node --check runtime/indextts.mjs
       - name: Run standalone security and logic suite
-        run: node --test runtime/suite.test.mjs
+        run: node --test runtime/*.test.mjs

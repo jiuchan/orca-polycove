@@ -24,11 +24,6 @@ test('long IndexTTS jobs show progress and remain stoppable without a pending pa
 })
 
 const sampleSnap: FlowSnapshot = {
-  overlayEnabled: false,
-  bridgeRunning: false,
-  bridgePid: null,
-  debugPortOpen: false,
-  debugPort: 9333,
   hasKey: false,
   needsKey: false,
   ready: true,

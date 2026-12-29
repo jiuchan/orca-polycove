@@ -1,4 +1,4 @@
-// IndexTTS 2.5 本机 MLX HTTP 后端客户端（零依赖、仅允许回环地址、支持缓存驱逐与 afplay 倍速播放）。
+// IndexTTS 2.5 本机 HTTP 后端客户端（零依赖、仅允许回环地址、支持缓存驱逐与倍速播放）。
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -23,42 +23,6 @@ export function isTooShortForIndexTts(raw, lang) {
 }
 const MAX_TTS_CACHE_FILES = 120
 const MAX_TTS_CACHE_BYTES = 40 * 1024 * 1024
-let startingService = null
-
-export function backgroundPython(executable, platform = process.platform) {
-  const windowless = String(executable).replace(/python\.exe$/i, 'pythonw.exe')
-  return platform === 'win32' && windowless !== executable && existsSync(windowless) ? windowless : executable
-}
-
-export async function ensureIndexTtsService(endpoint) {
-  const base = validateIndexTtsEndpoint(endpoint)
-  const current = await probeIndexTts(base)
-  if (current.ok) return current
-  const localConfig = join(STORE_ROOT, 'indextts-service.json')
-  if (!existsSync(localConfig)) return current
-  if (!startingService) startingService = (async () => {
-    try {
-      if (statSync(localConfig).size > 8192) throw new Error('IndexTTS 启动配置过大')
-      const config = JSON.parse(readFileSync(localConfig, 'utf8'))
-      if (base !== `http://127.0.0.1:${Number(config.port || 7862)}`) return current
-      for (const file of [config.python, config.launcher]) {
-        if (typeof file !== 'string' || !isAbsolute(file) || !existsSync(file)) throw new Error('IndexTTS 本机启动路径无效')
-      }
-      await new Promise((resolve, reject) => {
-        const child = spawn(backgroundPython(config.python), [config.launcher, localConfig], { windowsHide: true, stdio: 'ignore', timeout: 10000 })
-        child.once('error', reject)
-        child.once('exit', code => code === 0 ? resolve() : reject(new Error('IndexTTS 后台服务启动失败')))
-      })
-      for (let i = 0; i < 10; i++) {
-        const health = await probeIndexTts(base, 1000)
-        if (health.ok) return health
-        await delay(300)
-      }
-      return { ok: false, error: 'IndexTTS 后台服务未就绪，请查看本机服务日志' }
-    } catch (error) { return { ok: false, error: error.message } }
-  })().finally(() => { startingService = null })
-  return startingService
-}
 
 function isLoopbackHost(hostname) {
   const h = String(hostname || '').toLowerCase()
@@ -342,8 +306,8 @@ export async function synthesizeIndexTtsWav({ text, lang, endpoint, model, refDi
     } catch {}
   }
 
-  const health = await ensureIndexTtsService(base)
-  if (!health.ok) throw new Error(health.error || 'IndexTTS 服务不可用')
+  const health = await probeIndexTts(base)
+  if (!health.ok) throw new Error(health.error || 'IndexTTS 服务不可用，请先手动启动本机 IndexTTS HTTP 服务')
 
   const remotePath = `outputs/pc_${hash}.wav`
   const operationSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)

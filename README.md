@@ -8,9 +8,9 @@
 [![Zero Dependencies](https://img.shields.io/badge/npm%20dependencies-0-success.svg)](#development)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-334155.svg)](#platform-compatibility)
 
-> **TL;DR:** **PolyCove for Orca** is an open-source, local-first multilingual translation and language-learning plugin for the [Orca](https://github.com/stablyai/orca) desktop IDE. It translates **Chinese ⇄ English / Spanish / Japanese** offline via **Ollama** (or 7 optional APIs), adds **IndexTTS 2.5 local voice cloning** (macOS MLX & Windows PyTorch) with **0.5x–2.0x** speed control, saves phrases to Markdown and **Anki CSV**, protects **URLs, Markdown links, `@files`, and code blocks**, and runs with **zero npm dependencies** on **macOS, Windows, and Linux**.
+> **TL;DR:** **PolyCove for Orca** is an open-source, local-first multilingual translation and language-learning plugin for the [Orca](https://github.com/stablyai/orca) desktop IDE. It runs strictly inside Orca's standard sidebar panel (**zero debug ports, no host restarts, no CDP injection**), translates **Chinese ⇄ English / Spanish / Japanese** offline via **Ollama** (or 7 optional APIs), connects to a user-started loopback **IndexTTS 2.5** server for local voice cloning with **0.5x–2.0x** speed control, saves phrases to Markdown and **Anki CSV**, and runs with **zero npm dependencies** on **macOS, Windows, and Linux**.
 >
-> *Last updated: 2026-12-29 · Version: `v1.0.9` · License: MIT*
+> *Last updated: 2026-12-29 · Version: `v1.1.0` · License: MIT*
 
 ## Screenshots
 
@@ -30,29 +30,24 @@
 
 PolyCove is built for developers and language learners who chat inside Orca and want to:
 
-1. **Write in Chinese and send natural English, Spanish, or Japanese** directly inside Orca's chat composer without copy-pasting to a browser tab.
-2. **Switch any chat message between `EN | ES | JA | ZH` inline**, while keeping URLs, Markdown links, code blocks, inline code, and `@file` references intact.
-3. **Practice real pronunciation offline** with native OS speech or **IndexTTS 2.5 zero-shot voice cloning** (custom voice packs, smart routing for short words to prevent TTS hallucinations, and local caching).
+1. **Translate cleanly between Chinese and English, Spanish, or Japanese** inside Orca's sidebar panel without enabling any debug port or switching to a browser tab.
+2. **Swap directions and back-translate in one click**, preserving code, paths, URLs, and placeholders via `[[#n]]` verification.
+3. **Practice real pronunciation offline** with native OS speech or a user-started local **IndexTTS 2.5** HTTP server (custom voice packs, smart routing for short words to prevent TTS hallucinations, and local caching).
 4. **Automatically build a searchable study notebook** in Markdown and Anki-ready CSV, with manual backup to **OneDrive / custom local folders** or **Google Drive (`rclone`)**.
 
 ## Key Features
 
 - **Three Switchable UI Layouts** (persisted across sessions)
-  - **Workbench**: Dedicated tabs for translation, phrasebook, engines (LLM + IndexTTS 2.5), and security. Click **⇄ 换向** to swap directions and reuse the translation.
-  - **Compact**: Translator-first layout with collapsible drawers for phrasebook, engines, and security.
+  - **Workbench**: Dedicated tabs for translation, phrasebook, engines (LLM + IndexTTS 2.5), and privacy/security. Click **⇄ 换向** to swap directions and reuse the translation.
+  - **Compact**: Translator-first layout with collapsible drawers for phrasebook, engines, IndexTTS 2.5, and security.
   - **Review**: Flashcard-first self-testing mode with reveal/hide meaning, deck filtering, and instant speed-controlled playback.
 - **6-Direction Translation (`ZH ⇄ EN / ES / JA`)**: Powered by local **Ollama** by default, with optional cloud or local OpenAI-compatible relays.
-- **Resilient Long-Message & Table Translation**: Automatically chunks large replies (e.g., 20+ segment Markdown tables), bisects batches on item-count mismatch or placeholder drift, and retries echoed foreign prose with a dedicated Chinese prompt.
-- **Inline Chat Capsule Overlay (Optional)**:
-  - Composer capsule displays **`ZH→EN·本地` / `ZH→ES·本地` / `ZH→JA·本地`** (cloud omits `·本地`) with an embedded **`EN / ES / JA`** switcher (`Option/Alt + Enter` sends the original text).
-  - Message capsules switch between **`EN | ES | JA | ZH`** inline; user messages include a quick read-aloud button, while long assistant replies omit full-message playback in favor of clean **selection-based read-aloud**.
-  - Selection toolbar lets you **copy, translate, read aloud, or save** any highlighted phrase with automatic language awareness inside translated mirrors.
-  - **Strict preservation via `[[#n]]` placeholders**: Protects `https://`, `http://`, `www.`, `file://`, `orca-*://`, `conversation://` links, inline code, code blocks, and `@file` references; pure URLs bypass translation entirely.
-- **Offline Speech & IndexTTS 2.5 Voice Cloning**:
+- **Resilient Long-Message & Table Translation**: Automatically chunks large replies, bisects batches on item-count mismatch or placeholder drift, and retries echoed foreign prose with a dedicated Chinese prompt.
+- **Offline Speech & Loopback IndexTTS 2.5 Voice Cloning**:
   - Instant native OS speech (`Samantha` / `Mónica` / `Kyoko` / `Tingting` on macOS, `System.Speech` on Windows, `spd-say` on Linux).
-  - Optional local **IndexTTS 2.5** integration (macOS MLX 8-bit & Windows PyTorch async adapter) with auto-discovered voice packs (`~/.orca/polycove/speakers*`), custom directories, **`0.5x`–`2.0x`** speed control (`afplay -r -q 1` on macOS), bounded local caching (`120` files / `40 MB`), and automatic fallback to native speech.
+  - Optional connection to a **user-started** local **IndexTTS 2.5** HTTP server (`http://127.0.0.1:7862`, macOS MLX 8-bit or Windows PyTorch async adapter) with auto-discovered voice packs (`~/.orca/polycove/speakers*`), custom directories, **`0.5x`–`2.0x`** speed control (`afplay -r -q 1` on macOS), bounded local caching (`120` files / `40 MB`), and automatic fallback to native speech.
 - **Automatic Study Notebook & Backups**: Deduplicates saved phrases into `~/.orca/polycove/phrases.json` and readable `~/.orca/polycove/study-notes.md`. Export **Markdown** / **Anki CSV**, or manually back up to **OneDrive / custom folders** (zero OAuth) or **Google Drive (`rclone`, `drive.file`)**.
-- **Hardened Security by Default**: Zero third-party npm dependencies, encrypted secret vault (`secrets:own`), stdin-only key passing, loopback-only plain HTTP, and `0700`/`0600` private storage. See [SECURITY.md](SECURITY.md).
+- **Hardened Security by Default**: Zero third-party npm dependencies, zero debug ports or host process restarts, no external executable spawning from config files, encrypted secret vault (`secrets:own`), stdin-only key passing, loopback-only plain HTTP, and `0700`/`0600` private storage. See [SECURITY.md](SECURITY.md).
 
 ## How PolyCove Compares
 
@@ -85,21 +80,21 @@ PolyCove is built for developers and language learners who chat inside Orca and 
 
 ## Local IndexTTS 2.5 Voice Cloning (Optional)
 
-PolyCove supports **IndexTTS 2.5** over a loopback-only HTTP endpoint (`http://127.0.0.1:7862`):
+PolyCove connects to a **user-started** **IndexTTS 2.5** loopback-only HTTP endpoint (`http://127.0.0.1:7862`). It never spawns external Python executables from config files.
 
 - **macOS (Apple Silicon)**: Run [`vanch007/mlx-indextts2`](https://github.com/vanch007/mlx-indextts2) (`mlx-indextts-api`) with `models/mlx-IndexTTS-2.5-8bit`. Plays via `/usr/bin/afplay -r <rate> -q 1`.
-- **Windows / PyTorch**: Use the included adapter in [docs/INDEXTTS-PYTORCH.md](docs/INDEXTTS-PYTORCH.md) (`tools/indextts_http.py`), with async job polling, cancellation, and managed local startup.
+- **Windows / PyTorch**: Start the included adapter in [docs/INDEXTTS-PYTORCH.md](docs/INDEXTTS-PYTORCH.md) (`tools/indextts_http.py`) manually, with async job polling and cancellation.
 - **Voice Packs & Customization**: Drop `ref_en`, `ref_es`, `ref_ja`, or `ref_zh` (`.wav` or precomputed `.npz`) into `~/.orca/polycove/speakers/` or any `~/.orca/polycove/speakers-<name>/` folder, then pick it from the **音色包** dropdown under **Engine / Settings → IndexTTS 2.5 语音服务**.
 - **Anti-Hallucination Routing**: Short isolated words (e.g., `and`, `你好`) automatically route to instant native OS speech to avoid autoregressive GPT prompt leakage and trailing repetitions.
 
 ## Platform Compatibility
 
-| Platform | Panel & Translation | Native Speech | IndexTTS 2.5 | Inline Chat Overlay |
-| :--- | :---: | :---: | :---: | :---: |
-| **macOS** (Apple Silicon / Intel) | ✅ | ✅ `say` | ✅ MLX (`afplay -r -q 1`) | ✅ CDP `127.0.0.1:9333` |
-| **Windows** | ✅ | ✅ `System.Speech` | ✅ PyTorch adapter | ✅ Independent relaunch helper |
-| **Linux** | ✅ | ✅ `spd-say` | ✅ Loopback HTTP | ✅ CDP `127.0.0.1:9333` |
-| **Orca Mobile** | Companion only | N/A | N/A | ❌ Use OneDrive CSV / Anki on mobile |
+| Platform | Panel & Translation | Native Speech | IndexTTS 2.5 (User-Started) |
+| :--- | :---: | :---: | :---: |
+| **macOS** (Apple Silicon / Intel) | ✅ | ✅ `say` | ✅ MLX (`afplay -r -q 1`) |
+| **Windows** | ✅ | ✅ `System.Speech` | ✅ PyTorch adapter |
+| **Linux** | ✅ | ✅ `spd-say` | ✅ Loopback HTTP |
+| **Orca Mobile** | Companion only | N/A | N/A (sync CSV via OneDrive / Anki) |
 
 ## Installation
 
@@ -140,13 +135,12 @@ Each backup exports **all saved vocabulary and translation pairs** (language, ph
 
 Full details live in [SECURITY.md](SECURITY.md).
 
+- **No debug ports or host tampering**: runs strictly inside Orca's standard panel and Host API surfaces. Never restarts Orca, opens `--remote-debugging-port`, or injects JS into the renderer.
+- **No config-driven binary spawning**: connects only to a user-started loopback IndexTTS HTTP server (`http://127.0.0.1:<port>`).
 - **Secrets stay off disk & `process.env`**: API keys live in Orca's encrypted vault (`secrets:own`) and pass to helper processes once via `stdin`.
-- **Minimal child environment**: Helper processes inherit only an explicit allowlist of standard OS variables.
-- **Strict transport policy**: Cloud endpoints must use `https://` with redirects disabled; plain `http://` is restricted to loopback (`127.0.0.1` / `localhost` / `::1`).
-- **Scoped CDP bridge**: Attaches exclusively to `file://`, `app://`, or `orca://` Orca shell pages, uses a closure-scoped random token (`timingSafeEqual`), enforces single-owner retirement (`ownsBridge()`), and rate-limits requests.
+- **Minimal child environment**: helper processes inherit only an explicit allowlist of standard OS variables.
+- **Strict transport policy**: cloud endpoints must use `https://` with redirects disabled; plain `http://` is restricted to loopback (`127.0.0.1` / `localhost` / `::1`).
 - **Private storage & guards**: `~/.orca/polycove/` uses mode `0700` with atomic `0600` files, supports **Incognito mode**, blocks detected credential patterns from cloud requests/notes/backups, and escapes CSV formula prefixes.
-
-> **Debug Port Disclosure**: Panel translation, phrasebook, flashcards, and speech work **without any debug port**. Only the optional in-chat capsule overlay requires relaunching Orca with `--remote-debugging-port=9333` on `127.0.0.1` (CDP has no built-in auth against local processes). Keep the overlay disabled if you do not need inline chat buttons.
 
 ## Frequently Asked Questions (FAQ)
 
@@ -184,7 +178,7 @@ orca plugin types .
 orca plugin validate .
 orca plugin test .
 orca plugin check .
-node --check runtime/*.mjs browser/overlay.js src/core/panel-refresh.mjs
+node --check runtime/*.mjs src/core/panel-refresh.mjs
 node --test runtime/*.test.mjs
 ```
 

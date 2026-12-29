@@ -176,11 +176,6 @@ export type FlowSecurityDigest = {
 }
 
 export type FlowSnapshot = {
-  overlayEnabled: boolean
-  bridgeRunning: boolean
-  bridgePid: number | null
-  debugPortOpen: boolean
-  debugPort: number
   hasKey: boolean
   needsKey: boolean
   ready: boolean
@@ -253,7 +248,6 @@ export type SpeechOutcome = {
 declare module 'orca' {
   interface PluginRequests {
     'pc.snapshot': { output: FlowSnapshot }
-    'pc.setOverlay': { input: { enabled: boolean }; output: FlowSnapshot }
     'pc.savePrefs': { input: { prefs: FlowPreferences; apiKey?: string }; output: FlowSnapshot }
     'pc.removeKey': { output: FlowSnapshot }
     'pc.probe': { output: ProbeOutcome }
@@ -291,8 +285,6 @@ declare module 'orca' {
     'pc.voicePacks': { output: { ok: boolean; packs: { label: string; dir: string; langs: string[] }[] } }
     'pc.haltSpeech': { output: { ok: boolean } }
     'pc.voices': { output: { ok: boolean; catalog: VoiceCatalog } }
-    'pc.restartBridge': { output: FlowSnapshot }
-    'pc.relaunchHost': { output: FlowSnapshot }
   }
   interface PluginPanelEvents {
     'pc.updated': FlowSnapshot
