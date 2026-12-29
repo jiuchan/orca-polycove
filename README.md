@@ -10,7 +10,7 @@
 
 > **TL;DR:** **PolyCove for Orca** is an open-source, local-first multilingual translation and language-learning plugin for the [Orca](https://github.com/stablyai/orca) desktop IDE. It runs strictly inside Orca's standard sidebar panel (**zero debug ports, no host restarts, no CDP injection**), translates **Chinese ⇄ English / Spanish / Japanese** offline via **Ollama** (or 7 optional APIs), connects to a user-started loopback **IndexTTS 2.5** server for local voice cloning with **0.5x–2.0x** speed control, saves phrases to Markdown and **Anki CSV**, and runs with **zero npm dependencies** on **macOS, Windows, and Linux**.
 >
-> *Last updated: 2026-12-29 · Version: `v1.1.0` · License: MIT*
+> *Last updated: 2026-12-29 · Version: `v1.1.1` · License: MIT*
 
 ## Screenshots
 

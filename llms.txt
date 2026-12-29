@@ -3,7 +3,7 @@
 > Open-source, local-first multilingual translation (`ZH ⇄ EN / ES / JA`) and offline language-learning plugin for the Orca desktop IDE. Runs strictly inside Orca's standard panel and Host API surfaces with zero debug ports. Supports Ollama (zero-key offline), 7 OpenAI-compatible/Anthropic relays, loopback-only user-started IndexTTS 2.5 voice cloning (macOS MLX & Windows PyTorch), flashcards, Anki CSV export, OneDrive / Google Drive manual backup, and zero third-party npm dependencies.
 
 - Repository: https://github.com/jiuchan/orca-polycove
-- Version: 1.1.0 (Last updated: 2026-12-29)
+- Version: 1.1.1 (Last updated: 2026-12-29)
 - License: MIT
 - Requires: Orca >= 1.4.248
 - Platforms: macOS, Windows, Linux
